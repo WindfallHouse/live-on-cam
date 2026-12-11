@@ -1,0 +1,37 @@
+{
+  "name": "live-on-cam",
+  "version": "0.41.3",
+  "productName": "LiveOnCam",
+  "private": true,
+  "license": "MIT",
+  "description": "A free, private Mac app that shows which of your favorite cams are live and notifies you when they come online.",
+  "main": "dist/main.js",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "node --test --experimental-strip-types --no-warnings test/*.test.ts",
+    "test:electron": "ELECTRON_RUN_AS_NODE=1 electron --test --experimental-strip-types --no-warnings test/*.test.ts",
+    "start": "electron .",
+    "dev": "LCC_DEV_TOOLS=1 npm run build && electron ."
+  },
+  "devDependencies": {
+    "@electron/fuses": "^1.8.0",
+    "@electron/packager": "^20.3.1",
+    "@types/node": "^24.0.0",
+    "electron": "45.6.1",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.9.0"
+  },
+  "engines": {
+    "node": ">=22.18"
+  },
+  "author": "WindfallHouse",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/WindfallHouse/live-on-cam.git"
+  },
+  "homepage": "https://github.com/WindfallHouse/live-on-cam",
+  "bugs": {
+    "url": "https://github.com/WindfallHouse/live-on-cam/issues"
+  }
+}

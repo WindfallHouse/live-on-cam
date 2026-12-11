@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- Live &amp; On Cam app icon: ink tile, off-white Lora italic ampersand (outline from docs/mockups/fonts/amp-lora-italic.svg, SIL OFL 1.1),
+       red tally light. Chosen 2026-12-11 (docs/SPEC.md 8d). macOS grid: 824 px tile on a 1024 canvas. Rebuild icns with scripts/make-icon.py. -->
+  <defs>
+    <radialGradient id="glow"><stop offset="0" stop-color="#dc1233" stop-opacity=".55"/><stop offset="1" stop-color="#dc1233" stop-opacity="0"/></radialGradient>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="130%"><feDropShadow dx="0" dy="10" stdDeviation="14" flood-color="#000" flood-opacity=".28"/></filter>
+    <clipPath id="tile"><rect x="100" y="100" width="824" height="824" rx="185"/></clipPath>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="#181612" filter="url(#shadow)"/>
+  <g clip-path="url(#tile)">
+    <circle cx="776" cy="270" r="153.6" fill="url(#glow)"/>
+  </g>
+  <path transform="translate(270.51 260.08) scale(0.7430) translate(-33.75 716) scale(1 -1)" d="M286 -16Q213 -16 154.5 6Q96 28 63.5 72.5Q31 117 34 185Q37 232 58.5 274.5Q80 317 121.5 347Q163 377 223 385Q139 403 110.5 443.5Q82 484 86 536Q90 592 120 632.5Q150 673 198.5 694.5Q247 716 307 716Q361 716 399.5 700Q438 684 458.5 659Q479 634 479 605Q479 587 468.5 573Q458 559 438 558Q422 557 409 567Q396 577 396 594Q395 602 397.5 611Q400 620 404 627Q400 648 374 664.5Q348 681 310 681Q268 681 238.5 662Q209 643 192.5 612Q176 581 174 544Q173 526 176.5 502Q180 478 192.5 455Q205 432 230.5 416.5Q256 401 298 401Q319 401 324 401Q329 401 338 402L336 358L298 359Q250 359 218 343Q186 327 167 302.5Q148 278 139 251.5Q130 225 129 205Q126 145 152.5 106.5Q179 68 219.5 49.5Q260 31 299 31Q377 31 425 60.5Q473 90 495 138.5Q517 187 517 243Q491 243 470 243Q449 243 428.5 236Q408 229 381 208L361 228Q384 262 407 278.5Q430 295 460 301Q490 307 532 307Q572 307 604.5 312.5Q637 318 669 349L691 332Q675 308 660 289.5Q645 271 622.5 260Q600 249 560 245Q561 205 548 159.5Q535 114 504 74Q473 34 420 9Q367 -16 286 -16Z" fill="#fbfaf7"/>
+  <circle cx="776" cy="270" r="64" fill="#dc1233"/>
+</svg>

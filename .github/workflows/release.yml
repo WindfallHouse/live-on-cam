@@ -6,6 +6,15 @@ on:
   push:
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      runner:
+        description: 'Mac runner image for the build (Apple silicon only; a pushed tag always uses macos-14)'
+        type: choice
+        default: macos-14
+        options:
+          - macos-14
+          - macos-15
+          - macos-latest
 permissions: {}
 # bash with pipefail, so a failing command in a pipe fails its step.
 defaults:
@@ -42,7 +51,9 @@ jobs:
 
   build:
     needs: test
-    runs-on: macos-15
+    # Default macos-14 (Apple silicon): the macos-15 arm64 pool had a capacity shortage on 2026-12-11 and jobs were cancelled
+    # unstarted. A hand run can pick another Apple silicon image from the Run workflow dropdown.
+    runs-on: ${{ inputs.runner || 'macos-14' }}
     # Waits for the owner's approval in GitHub when the environment has a required reviewer. The certificate lives only here.
     environment: release
     permissions:
@@ -55,6 +66,10 @@ jobs:
         with:
           node-version: 24
           cache: npm
+      - name: The runner is Apple silicon
+        run: |
+          echo "Runner image: ${{ inputs.runner || 'macos-14' }}, machine: $(uname -m)"
+          test "$(uname -m)" = arm64
       - run: npm ci
       - run: npm run build
       - name: Package the app
@@ -103,6 +118,7 @@ jobs:
             ls -l *.dmg | awk '{print $5 " bytes  " $9}'
             echo '```'
             echo "Signed with: ${{ steps.sign.outputs.signed }}"
+            echo "Runner image: ${{ inputs.runner || 'macos-14' }}"
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Delete the temporary keychain if one is left
         if: always()

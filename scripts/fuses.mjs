@@ -2,7 +2,7 @@
 // program could start the installed app as plain Node or with a debugger attached, and so act as the app (and use its
 // Keychain access) without going through Touch ID. Audit finding 2 (docs/audit-2026-12-07.md).
 // Pure JavaScript (@electron/fuses); applied before signing, so the signature covers the changed binary.
-import { FuseV1Options, FuseVersion, flipFuses } from '@electron/fuses';
+import { FuseV1Options, FuseVersion, flipFuses, getCurrentFuseWire } from '@electron/fuses';
 
 export const FUSES = {
   version: FuseVersion.V1,
@@ -19,4 +19,25 @@ export const FUSES = {
 /** Flips the fuses in an Electron binary or .app. */
 export async function applyFuses(appOrBinaryPath) {
   await flipFuses(appOrBinaryPath, FUSES);
+}
+
+// What getCurrentFuseWire reports for a switch: 48 is off, 49 is on (FuseState in @electron/fuses).
+const OFF = 48;
+const ON = 49;
+
+/** Compares the switches read back from a packaged app with FUSES; returns one plain line per switch that is not as wanted. */
+export function fuseProblems(current) {
+  const problems = [];
+  for (const [key, want] of Object.entries(FUSES)) {
+    if (key === 'version') continue;
+    const got = current[key];
+    if (got !== (want ? ON : OFF)) problems.push(`${FuseV1Options[key]} should be ${want ? 'on' : 'off'} but reads ${got === ON ? 'on' : got === OFF ? 'off' : `state ${got}`}`);
+  }
+  return problems;
+}
+
+/** Reads the switches back out of the packaged app and throws if any is not as FUSES says. */
+export async function verifyFuses(appOrBinaryPath) {
+  const problems = fuseProblems(await getCurrentFuseWire(appOrBinaryPath));
+  if (problems.length) throw new Error(`Electron fuses are not as set:\n  ${problems.join('\n  ')}`);
 }

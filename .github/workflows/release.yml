@@ -1,0 +1,151 @@
+# Builds the Mac app and prepares a draft release. Runs when a version tag (v1.2.3) is pushed, or by hand from the Actions tab
+# (a hand run builds and checks everything but publishes nothing).
+# Never runs on pull requests, so code from a fork never runs next to the signing certificate.
+name: Release
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+permissions: {}
+# bash with pipefail, so a failing command in a pipe fails its step.
+defaults:
+  run:
+    shell: bash
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: The tag matches the version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: node scripts/release-tools.mjs check-tag "$GITHUB_REF_NAME"
+      - name: The changelog has notes for this version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: node scripts/release-tools.mjs notes "${GITHUB_REF_NAME#v}" > /dev/null
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - run: node scripts/check-release-build.mjs
+      - name: Advisories in shipped dependencies (reported, does not stop the build)
+        run: npm audit --omit=dev | tee -a "$GITHUB_STEP_SUMMARY" || true
+
+  build:
+    needs: test
+    runs-on: macos-15
+    # Waits for the owner's approval in GitHub when the environment has a required reviewer. The certificate lives only here.
+    environment: release
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Package the app
+        id: package
+        run: |
+          out="$(LCC_ARCH=arm64 node scripts/package-mac.mjs | tail -n 1)"
+          echo "app=$out/Live & On Cam.app" >> "$GITHUB_OUTPUT"
+      # The certificate is handed over only for a pushed version tag; a hand run is always signed ad hoc.
+      - name: Sign
+        id: sign
+        env:
+          RELEASE_CERT_P12: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.RELEASE_CERT_P12 || '' }}
+          RELEASE_CERT_PASSWORD: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.RELEASE_CERT_PASSWORD || '' }}
+        run: bash scripts/ci-sign.sh "${{ steps.package.outputs.app }}"
+      - name: Check the signature and the Electron fuses
+        run: |
+          codesign --verify --deep --strict --verbose=2 "${{ steps.package.outputs.app }}"
+          codesign -dvv "${{ steps.package.outputs.app }}" 2>&1 | grep -E "Identifier|Authority|Signature|TeamIdentifier" || true
+          node scripts/check-fuses.mjs "${{ steps.package.outputs.app }}"
+      - name: Make the disk image
+        run: |
+          mkdir -p release
+          names="$(node scripts/release-tools.mjs names "$(node -p "require('./package.json').version")")"
+          versioned="${names%% *}"
+          fixed="${names##* }"
+          node scripts/make-dmg.mjs "${{ steps.package.outputs.app }}" "release/$versioned"
+          cp "release/$versioned" "release/$fixed"
+      - name: Check the app inside the disk image
+        run: |
+          dmg="$(ls release/LiveOnCam-arm64.dmg)"
+          hdiutil verify "$dmg"
+          mount="$(mktemp -d)"
+          hdiutil attach "$dmg" -mountpoint "$mount" -nobrowse -readonly
+          codesign --verify --deep --strict "$mount/Live & On Cam.app"
+          test -L "$mount/Applications"
+          hdiutil detach "$mount"
+      - name: Checksums and sizes
+        run: |
+          cd release
+          shasum -a 256 *.dmg > SHA256SUMS
+          cat SHA256SUMS
+          {
+            echo "### Release files"
+            echo '```'
+            cat SHA256SUMS
+            ls -l *.dmg | awk '{print $5 " bytes  " $9}'
+            echo '```'
+            echo "Signed with: ${{ steps.sign.outputs.signed }}"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Delete the temporary keychain if one is left
+        if: always()
+        run: security delete-keychain "$RUNNER_TEMP/release.keychain-db" 2>/dev/null || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-files
+          path: release/
+          if-no-files-found: error
+
+  release:
+    # Only for a pushed tag. A hand run stops after the build.
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-files
+          path: release
+      # A provenance statement needs a public repo or a paid plan; it is skipped while the repo is private.
+      - name: Provenance attestation
+        if: github.event.repository.private == false
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: release/*.dmg
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node scripts/release-tools.mjs notes "${GITHUB_REF_NAME#v}" > release-notes.md
+          flags=""
+          case "$GITHUB_REF_NAME" in *-*) flags="--prerelease" ;; esac
+          gh release create "$GITHUB_REF_NAME" --draft $flags --verify-tag \
+            --title "Live & On Cam ${GITHUB_REF_NAME#v}" --notes-file release-notes.md \
+            release/*.dmg release/SHA256SUMS

@@ -18,5 +18,5 @@ export function setBundleNames(xml) {
   return out;
 }
 
-export const BUNDLE_INFO = { CFBundleDevelopmentRegion: 'en', LSMinimumSystemVersion: '12.0', NSHumanReadableCopyright: 'Personal use.' };
+export const BUNDLE_INFO = { CFBundleDevelopmentRegion: 'en', LSMinimumSystemVersion: '12.0', NSHumanReadableCopyright: '© 2026 WindfallHouse. Free and made for fun. Provided as is. MIT License.' };
 

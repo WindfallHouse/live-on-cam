@@ -53,3 +53,10 @@ test('the window title, About box and HTML page say the visible name', () => {
   // Text built into the page with innerHTML must escape the ampersand.
   assert.ok(read('src/renderer/app.ts').includes('${esc(APP_DISPLAY_NAME)}'));
 });
+
+test('the About window copyright line names the holder, says free and as is, and the MIT License', () => {
+  const info = read('scripts/bundle-info.mjs');
+  assert.match(info, /NSHumanReadableCopyright: '© 2026 WindfallHouse\. Free and made for fun\. Provided as is\. MIT License\.'/);
+  assert.doesNotMatch(info, /Personal use/);
+  assert.match(read('LICENSE'), /Copyright \(c\) 2026 WindfallHouse/);
+});

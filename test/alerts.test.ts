@@ -98,8 +98,32 @@ test('the first refresh after wake sums up what came online while asleep', () =>
   t.a.observe(room(1));
   t.a.endRun();
   const alert = t.sent[0];
-  assert.ok(alert?.kind === 'group' && alert.away === 'asleep');
-  assert.equal(alertText(alert, () => 'x').title, '1 cam came online while the Mac slept');
+  assert.ok(alert?.kind === 'one' && alert.away === 'asleep');
+  assert.deepEqual(alertText(alert, () => 'Site'), { title: 'room1 came online while the Mac slept', body: 'Site. Click to open in your browser.' });
+  assert.deepEqual(alertText(alert, () => 'Site', true), { title: 'A cam came online while the Mac slept', body: 'Click to open the app.' });
+});
+
+test('one cam found after the app was closed uses the one-room layout', () => {
+  const t = setup();
+  t.a.seed([{ id: 1, status: 'offline' }]);
+  t.a.beginRun('closed');
+  t.a.observe(room(1));
+  t.a.endRun();
+  const alert = t.sent[0];
+  assert.ok(alert?.kind === 'one' && alert.away === 'closed');
+  assert.equal(alertText(alert, () => 'Site').title, 'room1 came online while the app was closed');
+});
+
+test('several cams found after wake are still summed up in one alert', () => {
+  const t = setup();
+  t.a.seed([{ id: 1, status: 'offline' }, { id: 2, status: 'offline' }]);
+  t.a.beginRun('asleep');
+  t.a.observe(room(1));
+  t.a.observe(room(2));
+  t.a.endRun();
+  const alert = t.sent[0];
+  assert.ok(alert?.kind === 'group' && alert.away === 'asleep' && t.sent.length === 1);
+  assert.equal(alertText(alert, () => 'x').title, '2 cams came online while the Mac slept');
 });
 
 test('a cam that went offline again before the alert is dropped', () => {

@@ -12,7 +12,8 @@ export interface AlertRoom {
 }
 
 export type Alert =
-  | { kind: 'one'; room: AlertRoom }
+  /** One room. `away` when it came online while the Mac slept or the app was closed. */
+  | { kind: 'one'; room: AlertRoom; away?: 'asleep' | 'closed' | null }
   /** Several rooms at once. `away` when they came online while the Mac slept or the app was closed. */
   | { kind: 'group'; rooms: AlertRoom[]; away: 'asleep' | 'closed' | null };
 
@@ -119,8 +120,8 @@ export class Alerter {
     this.pending.clear();
     if (rooms.length === 0 || isMuted(this.d.mutedUntil(), now)) return;
     this.d.markAlerted(rooms.map((r) => r.id), now);
-    if (rooms.length === 1 && !away) {
-      this.d.send({ kind: 'one', room: rooms[0] as AlertRoom });
+    if (rooms.length === 1) {
+      this.d.send({ kind: 'one', room: rooms[0] as AlertRoom, away });
     } else if (this.d.group() || away) {
       this.d.send({ kind: 'group', rooms, away });
     } else {
@@ -134,6 +135,12 @@ export class Alerter {
 
 /** Title and body for a notification. Generic text says that a room is live and names no one. */
 export function alertText(alert: Alert, siteName: (p: ProviderId) => string, generic = false): { title: string; body: string } {
+  if (alert.kind === 'one' && alert.away) {
+    const when = alert.away === 'asleep' ? 'while the Mac slept' : 'while the app was closed';
+    return generic
+      ? { title: `A cam came online ${when}`, body: 'Click to open the app.' }
+      : { title: `${alert.room.username} came online ${when}`, body: `${siteName(alert.room.provider)}. Click to open in your browser.` };
+  }
   if (alert.kind === 'one') {
     return generic
       ? { title: 'A cam is live', body: 'Click to open the app.' }

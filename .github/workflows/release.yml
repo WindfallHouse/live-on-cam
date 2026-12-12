@@ -8,13 +8,14 @@ on:
   workflow_dispatch:
     inputs:
       runner:
-        description: 'Mac runner image for the build (Apple silicon only; a pushed tag always uses macos-14)'
+        description: 'Mac runner image for the build (Apple silicon only; a pushed tag always uses macos-latest)'
         type: choice
-        default: macos-14
+        default: macos-latest
         options:
-          - macos-14
-          - macos-15
           - macos-latest
+          - macos-26
+          - xcode-27
+          - macos-15
 permissions: {}
 # bash with pipefail, so a failing command in a pipe fails its step.
 defaults:
@@ -51,9 +52,9 @@ jobs:
 
   build:
     needs: test
-    # Default macos-14 (Apple silicon): the macos-15 arm64 pool had a capacity shortage on 2026-12-11 and jobs were cancelled
-    # unstarted. A hand run can pick another Apple silicon image from the Run workflow dropdown.
-    runs-on: ${{ inputs.runner || 'macos-14' }}
+    # Default macos-latest (Apple silicon; it resolved to macos-26-arm64 on 2026-12-12 and ran at once). macos-14 is retired (GitHub
+    # refuses the label). macos-15 jobs sat unstarted for 15 minutes on 2026-12-11 (capacity), so the others are offered. A hand run can pick another Apple silicon image from the Run workflow dropdown.
+    runs-on: ${{ inputs.runner || 'macos-latest' }}
     # Waits for the owner's approval in GitHub when the environment has a required reviewer. The certificate lives only here.
     environment: release
     permissions:
@@ -68,7 +69,7 @@ jobs:
           cache: npm
       - name: The runner is Apple silicon
         run: |
-          echo "Runner image: ${{ inputs.runner || 'macos-14' }}, machine: $(uname -m)"
+          echo "Runner image: ${{ inputs.runner || 'macos-latest' }}, machine: $(uname -m)"
           test "$(uname -m)" = arm64
       - run: npm ci
       - run: npm run build
@@ -105,7 +106,14 @@ jobs:
           hdiutil attach "$dmg" -mountpoint "$mount" -nobrowse -readonly
           codesign --verify --deep --strict "$mount/Live & On Cam.app"
           test -L "$mount/Applications"
+          # The styled window: the saved view settings and the background picture are inside the image.
+          test -f "$mount/.DS_Store"
+          ls "$mount"/.background.*
           hdiutil detach "$mount"
+      - name: Hand runs keep one disk image (smaller download)
+        # The two files are identical; only a tag release needs both (the fixed name is the permanent latest link).
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        run: rm release/LiveOnCam-arm64.dmg
       - name: Checksums and sizes
         run: |
           cd release
@@ -118,7 +126,7 @@ jobs:
             ls -l *.dmg | awk '{print $5 " bytes  " $9}'
             echo '```'
             echo "Signed with: ${{ steps.sign.outputs.signed }}"
-            echo "Runner image: ${{ inputs.runner || 'macos-14' }}"
+            echo "Runner image: ${{ inputs.runner || 'macos-latest' }}"
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Delete the temporary keychain if one is left
         if: always()

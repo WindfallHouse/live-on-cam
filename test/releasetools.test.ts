@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { assetNames, checkTag, checkVersion, notesFor } from '../scripts/release-tools.mjs';
 import { fuseProblems } from '../scripts/fuses.mjs';
@@ -58,4 +59,28 @@ test('fuse read-back: all four switches as wanted passes; any other state is nam
   assert.deepEqual(fuseProblems({ ...good, 0: 49 }), ['RunAsNode should be off but reads on']);
   assert.deepEqual(fuseProblems({ ...good, 5: 48 }), ['OnlyLoadAppFromAsar should be on but reads off']);
   assert.deepEqual(fuseProblems({ ...good, 3: 144 }), ['EnableNodeCliInspectArguments should be off but reads state 144']);
+});
+
+test('the disk image tool is pinned by version and file hash, and installed with hashes required and wheels only', () => {
+  const req = readFileSync('scripts/dmg-requirements.txt', 'utf8').split('\n').filter((l) => l.trim() && !l.startsWith('#'));
+  const pins = req.filter((l) => /^[A-Za-z0-9_.-]+==\d+(\.\d+)*\s*\\?$/.test(l.trim()));
+  assert.deepEqual(pins.map((l) => l.split('==')[0]).sort(), ['dmgbuild', 'ds_store', 'mac_alias']);
+  const hashes = req.filter((l) => l.includes('--hash='));
+  assert.equal(hashes.length, pins.length);
+  for (const h of hashes) assert.match(h.trim(), /^--hash=sha256:[0-9a-f]{64}$/);
+  const script = readFileSync('scripts/make-dmg.mjs', 'utf8');
+  assert.match(script, /'--require-hashes'/);
+  assert.match(script, /'--only-binary=:all:'/);
+  assert.match(script, /dmg-requirements\.txt/);
+});
+
+test('the disk image window: picture sizes match the 660 x 400 window and the icons sit where the picture leaves room', () => {
+  const size = (p: string) => { const b = readFileSync(p); return [b.readUInt32BE(16), b.readUInt32BE(20)]; };
+  assert.deepEqual(size('build/dmg-background.png'), [660, 400]);
+  assert.deepEqual(size('build/dmg-background@2x.png'), [1320, 800]);
+  const settings = readFileSync('scripts/dmg-settings.py', 'utf8');
+  assert.match(settings, /window_rect = \(\(\d+, \d+\), \(660, 400\)\)/);
+  assert.match(settings, /icon_size = 128/);
+  assert.match(settings, /icon_locations = \{app_name: \(180, 194\), "Applications": \(480, 194\)\}/);
+  assert.match(settings, /symlinks = \{"Applications": "\/Applications"\}/);
 });

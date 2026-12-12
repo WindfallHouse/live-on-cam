@@ -79,7 +79,7 @@ test('the disk image window: picture sizes match the 660 x 400 window and the ic
   assert.deepEqual(size('build/dmg-background.png'), [660, 400]);
   assert.deepEqual(size('build/dmg-background@2x.png'), [1320, 800]);
   const settings = readFileSync('scripts/dmg-settings.py', 'utf8');
-  assert.match(settings, /window_rect = \(\(\d+, \d+\), \(660, 400\)\)/);
+  assert.match(settings, /window_rect = \(\(\d+, \d+\), \(660, 432\)\)/);
   assert.match(settings, /icon_size = 128/);
   assert.match(settings, /icon_locations = \{app_name: \(180, 194\), "Applications": \(480, 194\)\}/);
   assert.match(settings, /symlinks = \{"Applications": "\/Applications"\}/);

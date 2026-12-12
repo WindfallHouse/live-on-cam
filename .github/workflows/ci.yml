@@ -17,7 +17,8 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      # No install scripts: only esbuild has one, and its binary comes from a normal optional package.
+      - run: npm ci --ignore-scripts
       - run: npm run typecheck
       - run: npm test
       - run: npm run build

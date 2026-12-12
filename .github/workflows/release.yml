@@ -1,6 +1,10 @@
 # Builds the Mac app and prepares a draft release. Runs when a version tag (v1.2.3) is pushed, or by hand from the Actions tab
 # (a hand run builds and checks everything but publishes nothing).
 # Never runs on pull requests, so code from a fork never runs next to the signing certificate.
+# A "tag run" is a pushed v* tag: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'). A hand run started on a
+# tag is still a hand run (signed ad hoc, no release).
+# The certificate is used only in the sign job, on a fresh Mac that never installs or runs anything from npm. The build job,
+# which does, hands over the unsigned app (docs/audit-2026-12-12-release.md, finding 1).
 name: Release
 on:
   push:
@@ -32,16 +36,24 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # Full history, so a tag run can check that the tagged commit is on the default branch.
+          fetch-depth: 0
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      # No install scripts: only esbuild has one, and its binary comes from a normal optional package.
+      - run: npm ci --ignore-scripts
+      - name: The tagged commit is on the default branch
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: git merge-base --is-ancestor "$GITHUB_SHA" "origin/$DEFAULT_BRANCH"
       - name: The tag matches the version
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
         run: node scripts/release-tools.mjs check-tag "$GITHUB_REF_NAME"
       - name: The changelog has notes for this version
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
         run: node scripts/release-tools.mjs notes "${GITHUB_REF_NAME#v}" > /dev/null
       - run: npm run typecheck
       - run: npm test
@@ -55,10 +67,11 @@ jobs:
     # Default macos-latest (Apple silicon; it resolved to macos-26-arm64 on 2026-12-12 and ran at once). macos-14 is retired (GitHub
     # refuses the label). macos-15 jobs sat unstarted for 15 minutes on 2026-12-11 (capacity), so the others are offered. A hand run can pick another Apple silicon image from the Run workflow dropdown.
     runs-on: ${{ inputs.runner || 'macos-latest' }}
-    # Waits for the owner's approval in GitHub when the environment has a required reviewer. The certificate lives only here.
-    environment: release
+    # No environment and no secrets: this job runs npm packages. A hand run finishes here, signed ad hoc.
     permissions:
       contents: read
+    env:
+      RUNNER_IMAGE: ${{ inputs.runner || 'macos-latest' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -69,65 +82,97 @@ jobs:
           cache: npm
       - name: The runner is Apple silicon
         run: |
-          echo "Runner image: ${{ inputs.runner || 'macos-latest' }}, machine: $(uname -m)"
+          echo "Runner image: $RUNNER_IMAGE, machine: $(uname -m)"
           test "$(uname -m)" = arm64
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       - run: npm run build
       - name: Package the app
         id: package
         run: |
           out="$(LCC_ARCH=arm64 node scripts/package-mac.mjs | tail -n 1)"
           echo "app=$out/Live & On Cam.app" >> "$GITHUB_OUTPUT"
-      # The certificate is handed over only for a pushed version tag; a hand run is always signed ad hoc.
-      - name: Sign
+      - name: Check the Electron fuses
+        env:
+          APP: ${{ steps.package.outputs.app }}
+        run: node scripts/check-fuses.mjs "$APP"
+      # Tag run: hand the unsigned app to the sign job. ditto keeps the symbolic links and permissions inside the app, which
+      # an artifact upload on its own would lose.
+      - name: Pack the unsigned app for the sign job
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        env:
+          APP: ${{ steps.package.outputs.app }}
+        run: ditto -c -k --keepParent "$APP" unsigned-app.zip
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        with:
+          name: unsigned-app
+          path: unsigned-app.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+      # Hand run: sign ad hoc (no certificate exists in this job) and make the release files here.
+      - name: Sign ad hoc
+        id: sign
+        if: ${{ !(github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) }}
+        env:
+          APP: ${{ steps.package.outputs.app }}
+        run: bash scripts/ci-sign.sh "$APP"
+      - name: Disk image, checks and checksums
+        if: ${{ !(github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) }}
+        env:
+          APP: ${{ steps.package.outputs.app }}
+          SIGNED: ${{ steps.sign.outputs.signed }}
+        run: bash scripts/ci-release-files.sh "$APP" hand
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !(github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) }}
+        with:
+          name: release-files
+          path: release/
+          if-no-files-found: error
+
+  sign:
+    # Only for a pushed version tag. A fresh Mac that runs no npm package: only macOS tools, our own scripts (Node built-ins
+    # only) and the hash-pinned disk image packages. The only job that names the environment, so the certificate lives here.
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: macos-latest
+    # Waits for the owner's approval in GitHub when the environment has a required reviewer.
+    environment: release
+    permissions:
+      contents: read
+    env:
+      RUNNER_IMAGE: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: The runner is Apple silicon
+        run: test "$(uname -m)" = arm64
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned-app
+          path: unsigned
+      - name: Unpack the unsigned app
+        run: |
+          ditto -x -k unsigned/unsigned-app.zip unsigned/app
+          test -d "unsigned/app/Live & On Cam.app"
+      - name: Sign with the release certificate
         id: sign
         env:
-          RELEASE_CERT_P12: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.RELEASE_CERT_P12 || '' }}
-          RELEASE_CERT_PASSWORD: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.RELEASE_CERT_PASSWORD || '' }}
-        run: bash scripts/ci-sign.sh "${{ steps.package.outputs.app }}"
-      - name: Check the signature and the Electron fuses
-        run: |
-          codesign --verify --deep --strict --verbose=2 "${{ steps.package.outputs.app }}"
-          codesign -dvv "${{ steps.package.outputs.app }}" 2>&1 | grep -E "Identifier|Authority|Signature|TeamIdentifier" || true
-          node scripts/check-fuses.mjs "${{ steps.package.outputs.app }}"
-      - name: Make the disk image
-        run: |
-          mkdir -p release
-          names="$(node scripts/release-tools.mjs names "$(node -p "require('./package.json').version")")"
-          versioned="${names%% *}"
-          fixed="${names##* }"
-          node scripts/make-dmg.mjs "${{ steps.package.outputs.app }}" "release/$versioned"
-          cp "release/$versioned" "release/$fixed"
-      - name: Check the app inside the disk image
-        run: |
-          dmg="$(ls release/LiveOnCam-arm64.dmg)"
-          hdiutil verify "$dmg"
-          mount="$(mktemp -d)"
-          hdiutil attach "$dmg" -mountpoint "$mount" -nobrowse -readonly
-          codesign --verify --deep --strict "$mount/Live & On Cam.app"
-          test -L "$mount/Applications"
-          # The styled window: the saved view settings and the background picture are inside the image.
-          test -f "$mount/.DS_Store"
-          ls "$mount"/.background.*
-          hdiutil detach "$mount"
-      - name: Hand runs keep one disk image (smaller download)
-        # The two files are identical; only a tag release needs both (the fixed name is the permanent latest link).
-        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
-        run: rm release/LiveOnCam-arm64.dmg
-      - name: Checksums and sizes
-        run: |
-          cd release
-          shasum -a 256 *.dmg > SHA256SUMS
-          cat SHA256SUMS
-          {
-            echo "### Release files"
-            echo '```'
-            cat SHA256SUMS
-            ls -l *.dmg | awk '{print $5 " bytes  " $9}'
-            echo '```'
-            echo "Signed with: ${{ steps.sign.outputs.signed }}"
-            echo "Runner image: ${{ inputs.runner || 'macos-latest' }}"
-          } >> "$GITHUB_STEP_SUMMARY"
+          RELEASE_CERT_P12: ${{ secrets.RELEASE_CERT_P12 }}
+          RELEASE_CERT_PASSWORD: ${{ secrets.RELEASE_CERT_PASSWORD }}
+        run: bash scripts/ci-sign.sh "unsigned/app/Live & On Cam.app"
+      - name: The app carries the release certificate, not an ad hoc signature
+        env:
+          SIGNED: ${{ steps.sign.outputs.signed }}
+        run: test "$SIGNED" = certificate
+      - name: Disk image, checks and checksums
+        env:
+          SIGNED: ${{ steps.sign.outputs.signed }}
+        run: bash scripts/ci-release-files.sh "unsigned/app/Live & On Cam.app" tag
       - name: Delete the temporary keychain if one is left
         if: always()
         run: security delete-keychain "$RUNNER_TEMP/release.keychain-db" 2>/dev/null || true
@@ -138,9 +183,9 @@ jobs:
           if-no-files-found: error
 
   release:
-    # Only for a pushed tag. A hand run stops after the build.
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    # Only for a pushed version tag. A hand run stops after the build.
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: sign
     runs-on: ubuntu-latest
     permissions:
       contents: write

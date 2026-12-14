@@ -41,11 +41,11 @@ export function ago(ts: number, now: number): string {
   return plural(Math.floor(ms / (365 * DAY)), 'year');
 }
 
-/** For a last-online day (its start): "today", "yesterday", "5 days ago". */
+/** For a last-online day (its start): "today", "1 day ago", "5 days ago". */
 export function dayAgo(dayStart: number, now: number): string {
   const days = Math.max(0, Math.floor((now - dayStart) / DAY));
   if (days === 0) return 'today';
-  if (days === 1) return 'yesterday';
+  if (days === 1) return '1 day ago';
   if (days < 365) return `${days} days ago`;
   return plural(Math.floor(days / 365), 'year');
 }
@@ -55,7 +55,7 @@ export function lastOnlineText(room: Pick<Room, 'lastOnline' | 'lastOnlineDayOnl
   if (room.lastOnline === null) return 'Last online unknown';
   if (!room.lastOnlineDayOnly) return ago(room.lastOnline, now);
   const d = dayAgo(room.lastOnline, now);
-  return d === 'today' || d === 'yesterday' ? `Last online ${d}` : d;
+  return d === 'today' ? 'Last online today' : d;
 }
 
 export const INACTIVE_TEXT: Record<InactiveReason, string> = {
@@ -82,4 +82,16 @@ export function matchesQuery(room: Pick<Room, 'username' | 'statusDetail'>, prov
   if (words.length === 0) return true;
   const hay = `${room.username} ${providerName} ${room.statusDetail ?? ''}`.toLowerCase();
   return words.every((w) => hay.includes(w));
+}
+
+/** The empty list screen (no cams saved yet), with a way back for someone moving to a new Mac. */
+export function emptyListHtml(): string {
+  return '<div class="empty"><h2>Add your first cams</h2><p>Paste cam links, or import a text file with one link per line. Everything stays on this Mac. No account needed.</p>'
+    + '<button class="primary" data-action="add">Add cams</button>'
+    + '<div class="empty-restore">Coming back to this Mac? <button class="link" data-action="restore">Restore a backup</button></div></div>';
+}
+
+/** A bell menu line for a pause choice: "Pause: 1 hour", "Pause: until I turn it back on". Only the first letter is lowered, so the "I" stays. */
+export function pauseMenuLabel(label: string): string {
+  return `Pause: ${label.charAt(0).toLowerCase()}${label.slice(1)}`;
 }

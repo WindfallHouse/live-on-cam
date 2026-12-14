@@ -1,0 +1,109 @@
+@font-face{font-family:'Lora';font-style:normal;font-weight:400;font-display:swap;src:url('fonts/lora-latin-400-normal.woff2') format('woff2')}
+@font-face{font-family:'Lora';font-style:italic;font-weight:400;font-display:swap;src:url('fonts/lora-latin-400-italic.woff2') format('woff2')}
+@font-face{font-family:'Lora';font-style:normal;font-weight:600;font-display:swap;src:url('fonts/lora-latin-600-normal.woff2') format('woff2')}
+@font-face{font-family:'IBM Plex Mono';font-style:normal;font-weight:400;font-display:swap;src:url('fonts/ibm-plex-mono-latin-400-normal.woff2') format('woff2')}
+@font-face{font-family:'IBM Plex Mono';font-style:normal;font-weight:500;font-display:swap;src:url('fonts/ibm-plex-mono-latin-500-normal.woff2') format('woff2')}
+/* Spacing scale (px): 8, 16, 24, 40, 64, 96. The wide layout is the 1440 px mockup, scaled with the window. */
+:root{--w:min(100vw,1440px);--red:#dc1233;--ink:#181612;--paper:#fbfaf7;--mute:#6b655a}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--paper);color:var(--ink);font-family:"Lora","Iowan Old Style",Georgia,serif;font-size:clamp(17px,1.6vw,23px);line-height:1.55}
+.pg{max-width:1440px;margin:0 auto;padding:0 clamp(24px,6.67vw,96px) 96px;overflow:hidden}
+b{font-weight:600}
+a{color:inherit}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.mono{font-family:"IBM Plex Mono",ui-monospace,Menlo,monospace;font-size:clamp(11px,.87vw,12.5px);line-height:1.7;letter-spacing:.12em;text-transform:uppercase;color:var(--mute)}
+.mono a{color:var(--mute)}
+@media (pointer:fine){a:focus-visible,button:focus-visible{outline:2px solid var(--red);outline-offset:3px}}
+@media (pointer:coarse){a:focus,button:focus{outline:0}}
+.nav{display:flex;justify-content:space-between;align-items:baseline;padding:40px 0 24px;border-bottom:1px solid var(--ink)}
+.nav a{text-decoration:none;color:var(--ink)}
+.nav .links{display:flex;gap:40px}
+.nav a:hover{color:var(--red)}
+.nav .brand{font-size:22px;letter-spacing:-.01em;text-transform:none}
+.hero{position:relative;height:calc(var(--w)*.444);margin-top:40px}
+.hero h1{position:absolute;left:-.8%;top:calc(var(--w)*.0278);margin:0;font-weight:400;font-size:calc(var(--w)*.196);line-height:.86;letter-spacing:-.025em;white-space:nowrap}
+.hero .l2{display:block;padding-left:calc(var(--w)*.16)}
+.amp{position:absolute;left:calc(var(--w)*.386 - 96px*0);top:0;height:calc(var(--w)*.208);width:auto}
+.col{margin-left:calc(var(--w)*.1695);max-width:960px}
+.lead{font-size:clamp(22px,2.5vw,36px);line-height:1.3;letter-spacing:-.012em;margin:40px 0 0;max-width:980px}
+.supports{font-size:clamp(18px,1.95vw,28px);line-height:1.35;letter-spacing:-.01em;margin:40px 0 0;max-width:980px}
+.supports i{color:var(--red)}
+.small{font-size:clamp(14px,1.1vw,16px);line-height:1.55;color:#4a453c;margin:24px 0 0}
+.mono a.here{color:var(--red);text-decoration:underline;text-underline-offset:3px}
+.mono a.here:hover{text-decoration-thickness:2px}
+.dl{display:inline-block;margin-top:64px;font-size:clamp(30px,3.9vw,56px);line-height:1.2;letter-spacing:-.02em;text-decoration:none;border-bottom:3px solid var(--ink);padding-bottom:8px}
+.dl:hover{color:var(--red);border-color:var(--red)}
+.arrow{width:.7em;height:.5em;vertical-align:.02em}
+.meta{margin:24px 0 0}
+.shotband{border-top:1px solid var(--ink);border-bottom:1px solid var(--ink);margin-top:96px;padding:40px 0}
+.shots{display:grid;grid-template-columns:560fr 380fr 260fr;gap:24px}
+.shot{height:calc(var(--w)*.278);border:1px solid rgba(24,22,18,.3);border-radius:14px;overflow:hidden;background:#1c1c1e}
+.shot img{width:100%;height:100%;object-fit:cover;display:block}
+.sec{display:grid;grid-template-columns:calc(var(--w)*.1695) 1fr;padding-top:40px;margin-top:0}
+.sec + .sec{border-top:1px solid var(--ink);margin-top:96px}
+.shotband + .sec{margin-top:0;padding-top:96px}
+.sec .mono{padding-top:16px}
+.sec h2,dialog h2{margin:0;font-weight:400;font-size:clamp(36px,4.45vw,64px);line-height:1.04;letter-spacing:-.025em}
+.sec h2 i,dialog h2 i{color:var(--red)}
+.sec p{margin:24px 0 0;max-width:760px}
+.sec h2 + p{margin-top:40px}
+.sec ul{list-style:none;margin:40px 0 0;padding:0;max-width:760px}
+.sec li{padding:16px 0;border-top:1px solid rgba(24,22,18,.18)}
+.sec li:last-child{border-bottom:1px solid rgba(24,22,18,.18)}
+.foot{border-top:1px solid rgba(24,22,18,.18);margin-top:96px;padding-top:24px;max-width:1000px}
+.foot p{margin:0}
+/* the install window */
+dialog{border:1px solid var(--ink);border-radius:14px;background:var(--paper);color:var(--ink);padding:0 40px 40px;width:min(1248px,calc(100vw - 48px));max-height:calc(100vh - 48px);overflow:auto;font-family:inherit}
+#zoom{width:auto;max-width:calc(100vw - 48px);padding:0 24px 24px;text-align:right}
+#zoom .close{display:block;margin:0 0 0 auto;padding:16px 0 12px}
+#zoom img{display:block;max-width:100%;max-height:calc(100vh - 140px);margin:0 auto;border-radius:10px;cursor:zoom-out}
+.shot a{display:block;height:100%;cursor:zoom-in}
+dialog::backdrop{background:rgba(24,22,18,.55)}
+dialog .top{display:flex;justify-content:space-between;align-items:baseline;padding:24px 0 16px;border-bottom:1px solid var(--ink)}
+dialog .close{background:none;border:0;cursor:pointer;color:var(--ink);padding:0}
+dialog h2{margin-top:40px}
+dialog .cols{display:grid;grid-template-columns:1fr 1fr;gap:40px;margin-top:40px}
+.steps{list-style:none;margin:0;padding:0;counter-reset:s}
+.steps li{counter-increment:s;position:relative;padding:16px 0 16px 48px;border-top:1px solid rgba(24,22,18,.18);font-size:clamp(16px,1.45vw,21px);line-height:1.5}
+.steps li:last-child{border-bottom:1px solid rgba(24,22,18,.18)}
+.steps li::before{content:counter(s);font-family:"IBM Plex Mono",monospace;font-size:13px;letter-spacing:.1em;color:var(--mute);position:absolute;left:0;top:16px;margin-top:6px}
+.pics img{display:block;width:100%;height:auto;border:1px solid rgba(24,22,18,.3);border-radius:10px;margin-bottom:16px}
+dialog .why{margin:24px 0 0;font-size:15px;color:#4a453c;max-width:760px}
+/* phone and narrow windows: one column, like the 390 px mockup */
+@media (max-width:900px){
+  :root{--w:100vw}
+  .pg{padding-bottom:64px}
+  .nav{padding:24px 0 16px}
+  .nav .brand{font-size:18px}
+  .nav .links a{display:none}
+  .nav .links a:nth-child(3){display:inline}
+  .hero{height:calc(var(--w)*.595);margin-top:48px}
+  .hero h1{left:-1%;top:0;font-size:calc(var(--w)*.241)}
+  .hero .l2{padding-left:0}
+  .amp{left:calc(var(--w)*.467);top:1%;height:calc(var(--w)*.215)}
+  .col{margin-left:0;max-width:none}
+  .lead{margin-top:32px}
+  .supports{margin-top:24px}
+  .dl{margin-top:48px;border-bottom-width:2px;padding-bottom:6px}
+  .meta{margin-top:24px;font-size:10px;letter-spacing:.06em}
+  .small{margin-top:16px}
+  .shotband{margin-top:48px;padding:32px 0}
+  .shots{grid-template-columns:1fr;gap:16px}
+  .shot{height:auto}
+  .shot img{height:auto}
+  .sec{display:block;padding-top:24px}
+  .sec + .sec{margin-top:48px}
+  .shotband + .sec{padding-top:48px}
+  .sec .mono{padding-top:0;margin-bottom:16px}
+  .sec h2 + p{margin-top:24px}
+  .sec p{margin-top:16px}
+  .sec ul{margin-top:24px}
+  .sec li{padding:12px 0}
+  .foot{margin-top:48px;padding-top:16px}
+  dialog{padding:0 24px 32px;width:calc(100vw - 16px);max-height:calc(100vh - 16px)}
+  dialog h2{margin-top:24px}
+  dialog .cols{grid-template-columns:1fr;gap:24px;margin-top:24px}
+  .esc{display:none}
+}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}

@@ -2,28 +2,66 @@
 
 See at a glance which of your favorite adult cam performers are live, and get a notification when they come online. A native, free, private, open source Mac application.
 
-Currently supports CAM4, Chaturbate and MyFreeCams.
+Currently supports CAM4, Chaturbate and MyFreeCams. More to come!
 
-Your list and settings stay on your Mac, encrypted, and the key stays in your Keychain. There are no accounts and no analytics. The app does not stream, play or record anything: it shows who is online and opens the cam in your browser on the cam site.
+## Features
 
-A free project, made for fun. It comes as is, without warranty. Intended for adults; you are responsible for following the laws where you live and each site's terms. Live & On Cam is an independent tool, not affiliated with or endorsed by any cam site, and does not host or own any adult content.
+- Online, active, quiet and inactive cams, refreshed on the schedule you set.
+- Live previews of the streaming cam.
+- Notifications when a cam comes online, which can be grouped, paused for a while, or kept generic for privacy.
+- Opens cams in the browser you choose, in a private window if you like.
+- Import and export your list of favorite cams.
+- A host of privacy features, including Touch ID, encryption, blurring visuals and more.
 
-## Download and install
+## Respect
 
-1. Open the [latest release](../../releases/latest) and download the disk image (`.dmg`).
+Don't miss out when your favorite performer comes online. Live & On Cam shows you who is online right now. The app does not stream, play or record anything. When you select a live cam, it opens in your browser of choice on the cam provider's website.
+
+We deeply respect performers and support their success, so we send you to the source. Have fun, chat it up and don't forget to tip!
+
+## Made for fun
+
+A free project, made for fun. No cost, no ads, no account, no subscription. It comes as is, without warranty.
+
+Intended for adults; you are responsible for following the laws where you live and each site's terms. Live & On Cam is an independent tool, not affiliated with or endorsed by any cam site, and does not host or own any adult content. Sites can change or block access at any time, and the app may stop working for a site.
+
+## Install
+
+1. Open the [latest release](../../releases/latest) and download the disk image (`.dmg`). You need a Mac with an Apple silicon chip (M1 or later) and macOS 13 or later.
 2. Open it and drag **Live & On Cam** into your Applications folder.
 3. Open **Live & On Cam** from Applications. macOS will say it cannot verify the app. That is expected: the app is free and not signed with a paid Apple certificate. Click **Done** (not "Move to Trash").
-4. Open **System Settings**, then **Privacy & Security**, and scroll down to the **Security** section. Next to the message about Live & On Cam, click **Open Anyway**, then enter your Mac password.
-5. Click **Open** when macOS asks once more. You only do this the first time.
-6. On initial launch and on update, macOS should ask for your authorization (via TouchID or login password) so the app can add/update its encryption key in your Keychain. Choose **Always Allow**.
 
-To remove the app, use **Uninstall Live & On Cam** in the app menu. It can also remove the app's data.
+   ![macOS says Apple could not verify the app; click Done](site/shots/install-1.png)
+4. Open **System Settings**, then **Privacy & Security**, and scroll down to the **Security** section. Next to the message about Live & On Cam, click **Open Anyway**, then enter your Mac password.
+
+   ![Privacy & Security with the Open Anyway button](site/shots/install-2.png)
+5. Click **Open** when macOS asks once more. You only do this the first time.
+6. macOS should ask for your authorization (Touch ID or your login password) so the app can add its encryption key to your Keychain. Choose **Always Allow**.
+
+   ![The Keychain question; choose Always Allow](site/shots/install-3.png)
+
+If you open the app from the disk image or your Downloads folder, it offers to move itself to Applications. Say yes: an app in Applications can update itself.
+
+### Why the extra steps?
+
+Apple's own certificate costs a yearly fee, and this is a free project, so the app is not signed with a paid Apple certificate. macOS therefore asks you to approve it once. The source code is public if you want to check what it does.
+
+### Updates
+
+Once a day the app asks GitHub which version is newest (it sends nothing about you or your cams; Settings > Updates can turn this off). If a newer version exists, a banner says so. Nothing installs until you press **Update**. The app then downloads the new version, checks its checksum and signature, replaces itself and restarts. If the new version does not start, the old one is put back.
+
+### Uninstall
+
+Use **Uninstall Live & On Cam** in the app menu. It asks whether to remove only the app (your cams and settings stay on your Mac) or the app and its data. Cam lists you exported are never touched. Dragging the app to the Trash also works and leaves the data.
 
 ## Privacy
 
-- Your list and settings are stored on your Mac, encrypted. The key is kept in your Keychain.
+Private by design. Your cams, history and settings are stored encrypted on your Mac, and the key stays in your Keychain. Lock the app with Touch ID, blur previews until you hover, blur the whole app when you switch away, and hide the window from screen sharing and recordings.
+
 - No accounts, no analytics, no tracking.
-- The app contacts only the cam sites you have saved, to see who is online and to show thumbnails (thumbnails can be switched off in Settings), and GitHub, to check for a new version (this can be switched off too).
+- The app contacts only the cam sites you have saved, to see who is online and to show previews (previews can be switched off in Settings), and GitHub, to check once a day for a new version (this can be switched off too).
+- The cam sites and GitHub see your internet address when the app asks them, as they would if you visited them.
+- Updates install only when you click Update.
 - Your list is never sent to the author or anyone else.
 
 <details>

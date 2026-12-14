@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ago, duration, esc, lastOnlineText, matchesQuery, sinceText } from '../src/renderer/format.ts';
+import { ago, duration, emptyListHtml, esc, pauseMenuLabel, lastOnlineText, matchesQuery, sinceText } from '../src/renderer/format.ts';
 
 const M = 60_000;
 const H = 60 * M;
@@ -36,7 +36,7 @@ test('last online reads as a day when only the day is known', () => {
   const day = Date.UTC(2026, 11, 4, 8); // start of Dec 4, US Pacific
   const h = 3600_000;
   assert.equal(lastOnlineText({ lastOnline: day, lastOnlineDayOnly: true }, day + 15 * h), 'Last online today');
-  assert.equal(lastOnlineText({ lastOnline: day, lastOnlineDayOnly: true }, day + 30 * h), 'Last online yesterday');
+  assert.equal(lastOnlineText({ lastOnline: day, lastOnlineDayOnly: true }, day + 30 * h), '1 day ago');
   assert.equal(lastOnlineText({ lastOnline: day, lastOnlineDayOnly: true }, day + 5 * 24 * h + h), '5 days ago');
   assert.equal(lastOnlineText({ lastOnline: day, lastOnlineDayOnly: true }, day + 800 * 24 * h), '2 years ago');
   assert.equal(lastOnlineText({ lastOnline: day, lastOnlineDayOnly: false }, day + 15 * h), '15 hours ago');
@@ -55,4 +55,15 @@ test('search matches every word against name, site and status note, ignoring cas
   assert.equal(matchesQuery(room, 'Chaturbate', 'mary cam4'), false);
   assert.equal(matchesQuery(room, 'Chaturbate', 'zzz'), false);
   assert.equal(matchesQuery({ username: 'x', statusDetail: null }, 'CAM4', 'null'), false);
+});
+
+test('the empty list offers Add cams and a Restore a backup link', () => {
+  const html = emptyListHtml();
+  assert.match(html, /data-action="add"/);
+  assert.match(html, /Coming back to this Mac\? <button class="link" data-action="restore">Restore a backup<\/button>/);
+});
+
+test('pause menu lines keep the capital I', () => {
+  assert.equal(pauseMenuLabel('Until I turn it back on'), 'Pause: until I turn it back on');
+  assert.equal(pauseMenuLabel('1 hour'), 'Pause: 1 hour');
 });

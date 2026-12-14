@@ -7,7 +7,7 @@ import type { Provider } from '../src/main/providers/types.ts';
 import { runRefresh } from '../src/main/refresh.ts';
 import { MAX_RUNS, RunLog, type RunRecord } from '../src/main/runlog.ts';
 
-const SETTINGS = { refreshMinutes: 15, quietAfterDays: 21, liveRecheckMinutes: 3, alertRepeatMinutes: 30, groupAlerts: 1, alertSound: 1, blurThumbs: 0, blurWhenAway: 0, hideFromCapture: 0, genericAlerts: 0, incognito: 1, showThumbs: 1, quietEveryMinutes: 60, archiveDays: 7, lockIdleMinutes: 5 };
+const SETTINGS = { refreshMinutes: 15, quietAfterDays: 21, liveRecheckMinutes: 3, alertRepeatMinutes: 30, groupAlerts: 1, alertSound: 1, blurThumbs: 0, blurWhenAway: 0, hideFromCapture: 0, genericAlerts: 0, incognito: 1, showThumbs: 1, checkUpdates: 1, quietEveryMinutes: 60, archiveDays: 7, lockIdleMinutes: 5 };
 
 test('http counts requests, waits, answer times, 429s and skipped requests per host', async () => {
   let t = 0;

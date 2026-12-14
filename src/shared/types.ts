@@ -1,6 +1,9 @@
 // Types shared by the main process and the UI. Kept free of runtime code
 // except small constants, so both sides can import it.
 
+import type { ConfirmOffer } from './confirm.ts';
+import type { ProgressView } from './progress.ts';
+
 export const PROVIDERS = ['chaturbate', 'cam4', 'stripchat', 'camsoda', 'bongacams', 'livejasmin', 'myfreecams'] as const;
 export type ProviderId = (typeof PROVIDERS)[number];
 
@@ -83,6 +86,8 @@ export interface Settings {
   incognito: number;
   /** 0: no picture requests at all. */
   showThumbs: number;
+  /** 1: once a day the app asks GitHub which version is newest (sends nothing about the person). */
+  checkUpdates: number;
 }
 
 export const SETTING_LIMITS: Record<keyof Settings, { min: number; max: number; default: number }> = {
@@ -101,6 +106,7 @@ export const SETTING_LIMITS: Record<keyof Settings, { min: number; max: number; 
   genericAlerts: { min: 0, max: 1, default: 0 },
   incognito: { min: 0, max: 1, default: 1 },
   showThumbs: { min: 0, max: 1, default: 1 },
+  checkUpdates: { min: 0, max: 1, default: 1 },
 };
 
 /**
@@ -146,7 +152,7 @@ export interface ProviderHealth {
 }
 
 /** A condition that stays on screen until it is fixed, shown under the toolbar. */
-export type BannerAction = 'retry' | 'copy_diagnostics' | 'show_folder' | 'choose_folder' | 'add_key' | 'skip_key';
+export type BannerAction = 'retry' | 'copy_diagnostics' | 'show_folder' | 'choose_folder' | 'add_key' | 'skip_key' | 'update' | 'whats_new';
 /** Developer tools: a condition to pretend (banners only; in memory). */
 export type SimKind = 'no_internet' | 'rate_limited' | 'site_down' | 'unexpected_data' | 'data_folder' | 'key_missing' | 'key_rejected';
 
@@ -159,10 +165,19 @@ export interface KeyRow {
   status: KeyStatus;
   fields: Array<{ id: string; label: string; saved: boolean }>;
 }
+export interface UpdateView {
+  available: { version: string } | null;
+  lastCheckedAt: number | null;
+  /** One line for the Settings row: "Up to date", "Checking…", "No internet connection.", "Could not reach the update server. Try again later.", "Version 1.1.0 is available". */
+  status: string;
+  busy: boolean;
+  /** False for a developer build or a copy that cannot replace itself (not installed, no update key built in). */
+  canInstall: boolean;
+}
 export interface Banner {
   /** Stable per condition (for example "rate:chaturbate"); dismissing hides it until the condition clears and comes back. */
   id: string;
-  severity: 'warning' | 'error';
+  severity: 'info' | 'warning' | 'error';
   text: string;
   actions: BannerAction[];
   /** Shown when the banner is opened with Details. */
@@ -191,6 +206,8 @@ export interface Snapshot {
   /** Sites that need keys, with whether each is set. Empty while no supported site needs one. */
   keys: KeyRow[];
   security: SecurityState;
+  /** The update check: the newest version offered (null if none or not checked), when the last check ran, and what the Settings row says. */
+  update: UpdateView;
   /** Conditions to show, most severe first, without the ones hidden by the owner. */
   banners: Banner[];
   /** How many current conditions the owner has hidden (the status line offers to show them). */
@@ -279,6 +296,8 @@ export interface LccApi {
   exportDiagnostics(): Promise<boolean>;
   /** Puts the same diagnostics text on the clipboard. */
   copyDiagnostics(): Promise<boolean>;
+  /** Settings > Updates: check now, whatever the daily timer says. */
+  checkForUpdates(): Promise<void>;
   dismissBanner(id: string): Promise<void>;
   showHiddenBanners(): Promise<void>;
   bannerAction(id: string, action: BannerAction): Promise<void>;
@@ -315,6 +334,8 @@ export interface LccApi {
   setQuickHideKey(accelerator: string): Promise<{ ok: true } | { ok: false; error: string }>;
   /** Developer tools. Pretend a condition (null stops it). Nothing real changes. */
   devSimulate?(kind: SimKind | null): Promise<void>;
+  /** Developer tools: shows each sample confirmation window in turn. */
+  devSampleConfirm?(which: 'move' | 'update' | 'failed' | 'uninstall' | 'progress'): Promise<void>;
   /** Forgets the first-run confirmation so the screen shows again. */
   /** Finds where each site keeps a performer's own picture; returns a text report of shapes only. */
   devResetLegal?(): Promise<void>;
@@ -338,6 +359,12 @@ export interface LccApi {
   onOpenSettings(callback: () => void): () => void;
   /** Fired by the main side when the window is brought to the front while locked: the lock card may ask for Touch ID. */
   onAskTouchId(callback: () => void): () => void;
+  /** The main process has a question for the person (the app's own confirmation window); answer it with answerConfirm. */
+  onConfirm(callback: (offer: ConfirmOffer) => void): () => void;
+  /** The index of the button clicked, for the question with this id. */
+  answerConfirm(id: number, index: number): Promise<void>;
+  /** The progress window (an update in progress): a view to draw, or null when it closes. */
+  onProgress(callback: (view: ProgressView | null) => void): () => void;
   /** Fired by File > Add Rooms (⌘N). */
   onOpenAdd(callback: () => void): () => void;
   onSnapshot(callback: (snapshot: Snapshot) => void): () => void;

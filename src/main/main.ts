@@ -1,7 +1,8 @@
-import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { readFile, writeFile } from 'node:fs/promises';
+import { accessSync, constants as fsConstants, existsSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { release } from 'node:os';
+import { execFile, spawn } from 'node:child_process';
+import { homedir, release } from 'node:os';
 import { BrowserWindow, Menu, globalShortcut, Notification, clipboard, Tray, app, dialog, ipcMain, nativeImage, net, powerMonitor, protocol, screen, shell } from 'electron';
 import type { KeyRow, SimKind, AddLineResult, BackupFolderResult, Banner, BannerAction, ImportResult, LockState, MuteChoice, RestoreResult, SecurityState, MutedUntil, NotifCheck, ProviderId, RefreshState, Room, Settings, Snapshot } from '../shared/types.ts';
 import { PROVIDER_NAMES, SETTING_LIMITS, isMuteChoice } from '../shared/types.ts';
@@ -46,6 +47,17 @@ import { RunLog } from './runlog.ts';
 import { statusChecksRunning } from '../shared/messages.ts';
 import { Scheduler } from './scheduler.ts';
 import { Thumbs } from './thumbloop.ts';
+import { ConfirmBroker, confirmAction, type ConfirmRequest } from '../shared/confirm.ts';
+import { bundlePath, describePlace, moveQuestion, replaceOnConflict } from './applocation.ts';
+import { BUNDLE_ID, deleteKeychainItemMac, planUninstall, realFs, realRunner, runUninstall, uninstallDataQuestion, uninstallProblemText, uninstallQuestion } from './uninstall.ts';
+import { checkLatest, type Fetch } from './update/fetch.ts';
+import { downloadVerified, stageApp, type Run } from './update/install.ts';
+import { UPDATE_PUBLIC_KEYS } from './update/keys.ts';
+import { parseResult, swapScript } from './update/swap.ts';
+import { UPDATE_STEPS, resultMessage, updateFailed, updateQuestion } from './update/text.ts';
+import { progressProblem, type ProgressView } from '../shared/progress.ts';
+import type { UpdateInfo } from './update/release.ts';
+import type { UpdateView } from '../shared/types.ts';
 import { importCamText } from './camimport.ts';
 import { simpleMenuTemplate } from './menutemplate.ts';
 import { classifyNonRoom, formatCamList, parseRoomLine, roomUrl } from './urls.ts';
@@ -112,6 +124,7 @@ function snapshot(): Snapshot {
     system: { version: app.getVersion(), dataFolder: shortPath(dataDir) },
     alerts: { mutedUntil: mutedUntil(), bellsOn: roomsNow().filter((r) => r.notify).length },
     health: healthReport(),
+    update: updateView(),
     security: securityState(),
     ...bannerState(),
     legalAcceptedAt: legalAcceptedAt(),
@@ -245,12 +258,10 @@ async function restoreBackup(recoveryText: unknown): Promise<RestoreResult> {
   peek.close();
   const nowCount = store.list().length;
   const when = dateTime(statSync(path).mtimeMs);
-  const { response } = await dialog.showMessageBox(win, {
-    type: 'warning', message: 'Replace your current list with this backup?',
-    detail: `This backup was made ${when} and holds ${inBackup} cam${inBackup === 1 ? '' : 's'}. Your current list has ${nowCount}.\n\nYour current list is backed up first, so you can go back. The app restarts to finish.`,
-    buttons: ['Cancel', 'Restore'], defaultId: 0, cancelId: 0,
-  });
-  if (response !== 1) return { kind: 'cancelled' };
+  const answer = await askConfirm(confirmAction('Replace your current list with this backup?',
+    `This backup was made ${when} and holds ${inBackup} cam${inBackup === 1 ? '' : 's'}. Your current list has ${nowCount}.\n\nYour current list is backed up first, so you can go back. The app restarts to finish.`,
+    'Restore', true));
+  if (answer !== 0) return { kind: 'cancelled' };
   if (!backUpNow('safety')) return { kind: 'failed', error: 'Could not back up the current list first, so nothing was changed.' };
   restoring = true;
   writeAtomic(join(dataDir, ENC_FILE), encrypt(bytes, dbKey)); // saved with this Mac's key from now on
@@ -342,14 +353,12 @@ async function chooseDataFolder(): Promise<{ kind: 'cancelled' } | { kind: 'fail
   const dest = targetFolder(picked.filePaths[0]);
   if (dest === dataDir) return { kind: 'failed', error: 'That is the folder the data is already in.' };
   const existing = existsSync(dest) && hasAppData(dest);
-  const { response } = await dialog.showMessageBox(win, {
-    type: 'question', message: existing ? `That folder already holds ${APP_DISPLAY_NAME} data` : 'Move your data to this folder?',
-    detail: existing
+  const answer = await askConfirm(confirmAction(existing ? `That folder already holds ${APP_DISPLAY_NAME} data` : 'Move your data to this folder?',
+    existing
       ? `${shortPath(dest)}\n\nUsing it replaces that folder's list with your current one. The data already there is set aside, not deleted. Your current list is backed up first, and stays in its old folder.`
       : `${shortPath(dest)}\n\nYour list moves there and the app restarts. The old copy stays where it is, with a note.\n\nIf the folder is on a drive that gets unplugged, the app tells you and waits instead of starting an empty list.`,
-    buttons: ['Cancel', existing ? 'Replace and Restart' : 'Move and Restart'], defaultId: 0, cancelId: 0,
-  });
-  if (response !== 1) return { kind: 'cancelled' };
+    existing ? 'Replace and Restart' : 'Move and Restart', existing));
+  if (answer !== 0) return { kind: 'cancelled' };
   try {
     if (!backUpNow('safety')) throw new Error('Could not back up the current list first, so nothing was changed.');
     const bytes = encrypt(store.serialize(), dbKey);
@@ -392,7 +401,7 @@ async function unlock(text: unknown): Promise<{ ok: true } | { ok: false; error:
     }
     const opened = await unlockWithRecovery(dataDir, await dataKeyStore(), text.slice(0, 200));
     if (opened.kind !== 'ready') return { ok: false, error: 'Could not open the data.' };
-    lock = null;
+    lock = null; updateReady();
     await startWithStore(opened);
     win?.webContents.reload();
     return { ok: true };
@@ -408,7 +417,7 @@ async function openHeldList(): Promise<void> {
   const held = awaitingTouchId;
   if (!held) return;
   awaitingTouchId = null;
-  lock = null;
+  lock = null; updateReady();
   await startWithStore(held);
   win?.webContents.reload();
 }
@@ -448,7 +457,7 @@ function lockInputs(): LockInputs {
 }
 
 /** The app menu while the list is locked or not open (template in menutemplate.ts). */
-const SIMPLE_MENU = (): Menu => Menu.buildFromTemplate(simpleMenuTemplate(APP_DISPLAY_NAME));
+const SIMPLE_MENU = (): Menu => Menu.buildFromTemplate(simpleMenuTemplate(APP_DISPLAY_NAME, app.isPackaged ? () => void uninstallApp() : undefined));
 
 /**
  * Locks the running app (idle, sleep, screen lock). Checks, alerts and pictures pause, and no room name is left on
@@ -477,7 +486,7 @@ function lockNow(why: string): void {
 
 /** Unlocked after a lock while running: everything picks up again, with a refresh like after a wake. */
 function resumeFromLock(): void {
-  lock = null;
+  lock = null; updateReady();
   lockedWhileRunning = false;
   buildMenu();
   dockKey = '';
@@ -524,17 +533,15 @@ async function recoveryAllowed(): Promise<{ ok: true } | { ok: false; error: str
 async function startOver(): Promise<void> {
   // Only for data that cannot be opened. Never from the Touch ID lock, where the list is fine and may even be open.
   if (!win || !startOverAllowed(lock?.reason ?? null)) return;
-  const { response } = await dialog.showMessageBox(win, {
-    type: 'warning', message: 'Start over with an empty list?',
-    detail: 'Your locked data is not deleted: it is moved aside in the data folder, and can be opened later with its recovery key (ask for help with that). You will get a new recovery key.',
-    buttons: ['Cancel', 'Start Over'], defaultId: 0, cancelId: 0,
-  });
-  if (response !== 1) return;
+  const answer = await askConfirm(confirmAction('Start over with an empty list?',
+    'Your locked data is not deleted: it is moved aside in the data folder, and can be opened later with its recovery key (ask for help with that). You will get a new recovery key.',
+    'Start Over', true));
+  if (answer !== 0) return;
   const name = setAside(dataDir, Date.now());
   health.note(null, 'warn', `Locked data moved aside as ${name}`);
   const opened = await openStorage(dataDir, await dataKeyStore());
   if (opened.kind !== 'ready') return;
-  lock = null;
+  lock = null; updateReady();
   await startWithStore(opened);
   win.webContents.reload();
 }
@@ -557,6 +564,7 @@ function bannerState(): { banners: Banner[]; hiddenBanners: number } {
     now: Date.now(), online: net.isOnline(), sites: health.siteInfos(counts, PROVIDERS_READY),
     lastFinished: lastFullAt, nextAt: refreshState.kind === 'idle' ? refreshState.nextAt : null,
     saveError: saver?.lastError ?? null, failedRooms: failed,
+    update: updateOffer ? { version: updateOffer.version, current: app.getVersion(), canInstall: updateCanInstall() } : null,
     keys: (keys?.rows() ?? []).map((k) => ({ provider: k.provider, status: k.status, rooms: counts[k.provider] ?? 0 })),
   };
   const all = computeBanners(__DEV_TOOLS__ ? applySimulation(simKind, input) : input);
@@ -761,7 +769,7 @@ function settings(): Settings {
     ...cascade, quietAfterDays: read('quietAfterDays'), archiveDays: read('archiveDays'), lockIdleMinutes: read('lockIdleMinutes'),
     alertRepeatMinutes: read('alertRepeatMinutes'), groupAlerts: read('groupAlerts'), alertSound: read('alertSound'),
     blurThumbs: read('blurThumbs'), blurWhenAway: read('blurWhenAway'), hideFromCapture: read('hideFromCapture'), genericAlerts: read('genericAlerts'),
-    incognito: read('incognito'), showThumbs: read('showThumbs'),
+    incognito: read('incognito'), showThumbs: read('showThumbs'), checkUpdates: read('checkUpdates'),
   };
 }
 
@@ -1044,15 +1052,8 @@ function addRooms(text: unknown): AddLineResult[] {
 async function deleteRoom(id: number): Promise<boolean> {
   const room = store.get(id);
   if (!room || !win) return false;
-  const { response } = await dialog.showMessageBox(win, {
-    type: 'warning',
-    message: `Delete ${room.username}?`,
-    detail: "This can't be undone.",
-    buttons: ['Cancel', 'Delete'],
-    defaultId: 0,
-    cancelId: 0,
-  });
-  if (response !== 1) return false;
+  const answer = await askConfirm(confirmAction(`Delete ${room.username}?`, "This can't be undone.", 'Delete', true));
+  if (answer !== 0) return false;
   store.delete(id);
   thumbs.forget(id);
   alerter.forget(id);
@@ -1244,11 +1245,242 @@ function fromOwnPage(e: Electron.IpcMainInvokeEvent): boolean {
 }
 
 /** Registers a handler that refuses requests from anywhere but the app's own page. */
+/** The app's own confirmation window: the page draws it and answers with the button's index (src/shared/confirm.ts). */
+const confirmBroker = new ConfirmBroker((offer) => {
+  if (!win || win.isDestroyed()) return false;
+  if (!win.isVisible()) showWindow();
+  win.webContents.send('confirm:ask', offer);
+  return true;
+});
+/** Asks a question in the app's own window and waits. Resolves with the button's index, or the cancel button's if the window goes away. */
+export function askConfirm(request: ConfirmRequest): Promise<number> { return confirmBroker.ask(request); }
+
+/**
+ * Started from the disk image, Downloads or anywhere else outside Applications: offer to move (or copy, from the disk image) the
+ * app there, because a copy anywhere else cannot update itself. "Not now" asks again on every open (owner, 2026-12-11).
+ * Electron does the move and relaunches the new copy; an older copy in Applications is replaced, one that is open is left alone.
+ * LCC_FAKE_APP_LOCATION=downloads|image shows the question from a developer build, and then moves nothing.
+ */
+/** The move question is asked once per start, after the data is open. */
+let moveOffered = false;
+async function offerMoveToApplications(): Promise<void> {
+  const fake = !app.isPackaged ? process.env.LCC_FAKE_APP_LOCATION : undefined;
+  if (process.platform !== 'darwin' || (!app.isPackaged && fake === undefined)) return;
+  if (app.isPackaged && app.isInApplicationsFolder()) return;
+  const bundle = fake ? (fake === 'image' ? `/Volumes/${APP_DISPLAY_NAME} 1.0.0/${APP_DISPLAY_NAME}.app` : join(homedir(), 'Downloads', `${APP_DISPLAY_NAME}.app`)) : bundlePath(process.execPath);
+  if (!bundle) return;
+  const answer = await askConfirm(moveQuestion(describePlace(bundle, homedir()), APP_DISPLAY_NAME));
+  if (answer !== 1) return;
+  const note = (title: string, sub: string): void => { if (win && !win.isDestroyed()) win.webContents.send('notice', { title, sub }); };
+  if (fake) { note('Sample only', 'In a developer build nothing is moved.'); return; }
+  try {
+    // On success the app quits and the copy in Applications opens.
+    const moved = app.moveToApplicationsFolder({ conflictHandler: replaceOnConflict });
+    if (!moved) note('The app was not moved', `Drag ${APP_DISPLAY_NAME} onto Applications yourself. If a copy in Applications is open, quit it first.`);
+  } catch (e) {
+    health.note(null, 'warn', `Move to Applications failed: ${e instanceof Error ? e.message : String(e)}`);
+    note('The app was not moved', `Drag ${APP_DISPLAY_NAME} onto Applications yourself.`);
+  }
+}
+
+/**
+ * "Uninstall Live & On Cam…" in the app menu (slice 6): one question, then the app (and, if asked, the data, backups, preferences
+ * and the Keychain key) is removed and the app quits. Only an installed app does this: a developer build never trashes itself.
+ */
+let uninstalling = false;
+async function uninstallApp(): Promise<void> {
+  if (!app.isPackaged || process.platform !== 'darwin' || uninstalling) return;
+  const answer = await askConfirm(uninstallQuestion(APP_DISPLAY_NAME));
+  if (answer !== 0 && answer !== 1) return;
+  // Deleting the data cannot be undone, so it is asked a second time; Cancel there ends the whole uninstall.
+  if (answer === 0 && (await askConfirm(uninstallDataQuestion())) !== 0) return;
+  uninstalling = true;
+  restoring = true; // nothing saves or backs up on the way out, so nothing reappears in a folder that was just removed
+  scheduler.pause();
+  mfcClient.drop();
+  const plan = planUninstall(answer === 0 ? 'all' : 'app', {
+    appDir, dataDir, backupDir: backupDir(), backupDirChosen: readBackupLocation(appDir) !== null,
+    defaultBackupDir: join(app.getPath('appData'), BACKUP_FOLDER), home: homedir(),
+    bundle: bundlePath(process.execPath), bundleId: BUNDLE_ID,
+  }, realFs);
+  const result = await runUninstall(plan, {
+    ...realRunner,
+    trash: (p) => shell.trashItem(p),
+    deleteKeychainItem: (label) => deleteKeychainItemMac(label, (args) => new Promise((resolve) => {
+      execFile('security', args, (err, _out, stderr) => resolve({ code: err ? (typeof err.code === 'number' ? err.code : 1) : 0, text: String(stderr || err?.message || '') }));
+    })),
+  });
+  if (result.problems.length > 0) await askConfirm(uninstallProblemText(result, APP_DISPLAY_NAME));
+  app.exit(0);
+}
+
+// ---- Updates (slice 8). The check asks GitHub once a day and sends nothing about the person. Nothing installs until
+// the person presses Update; every download is checked against the pinned update key before anything is opened.
+const UPDATE_EVERY_MS = 24 * 60 * 60 * 1000;
+let updateOffer: UpdateInfo | null = null;
+let updateChecking = false;
+let updateBusy = false;
+let updateError: 'offline' | 'server' | null = null;
+const updateRunner: Run = (cmd, args) => new Promise((resolve, reject) => {
+  execFile(cmd, args, { maxBuffer: 4_000_000, timeout: 180_000 }, (err, stdout, stderr) => {
+    if (err) reject(Object.assign(err, { stdout: String(stdout), stderr: String(stderr) }));
+    else resolve({ stdout: String(stdout) });
+  });
+});
+function updateCanInstall(): boolean {
+  return app.isPackaged && process.platform === 'darwin' && UPDATE_PUBLIC_KEYS.length > 0 && process.arch === 'arm64' && !process.env.LCC_DATA_DIR;
+}
+function updateLastChecked(): number | null {
+  const n = Number(store?.getSetting('updateLastCheck'));
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+const UPDATE_ERROR_TEXT = { offline: 'No internet connection.', server: 'Could not reach the update server. Try again later.' } as const;
+function updateView(): UpdateView {
+  const offer = updateOffer;
+  const status = updateBusy ? 'Updating…' : updateChecking ? 'Checking…' : offer ? `Version ${offer.version} is available` : updateError ? UPDATE_ERROR_TEXT[updateError] : updateLastChecked() ? 'Up to date' : 'Not checked yet';
+  return { available: offer ? { version: offer.version } : null, lastCheckedAt: updateLastChecked(), status, busy: updateChecking || updateBusy, canInstall: updateCanInstall() };
+}
+async function checkForUpdates(manual: boolean): Promise<void> {
+  if (updateChecking || updateBusy || !store || !legalOk()) return;
+  if (!manual && settings().checkUpdates !== 1) return;
+  updateChecking = true;
+  pushSnapshot();
+  const r = await checkLatest(fetch as unknown as Fetch, app.getVersion(), process.arch, AbortSignal.timeout(20_000));
+  updateChecking = false;
+  if (r.kind === 'error') updateError = r.reason; else { updateError = null; updateOffer = r.kind === 'available' ? r.info : null; }
+  if (r.kind !== 'error') { store.setSetting('updateLastCheck', String(Date.now())); saver?.saveIfChanged(); }
+  pushSnapshot();
+}
+/** "Check for Updates…" in the app menu: the same check as Settings > Updates, with a short notice for the answer. */
+async function checkForUpdatesFromMenu(): Promise<void> {
+  showWindow();
+  if (updateChecking || updateBusy || !store || !legalOk()) return;
+  await checkForUpdates(true);
+  const tell = (title: string, sub: string): void => { if (win && !win.isDestroyed()) win.webContents.send('notice', { title, sub }); };
+  if (updateError) tell('Could not check for updates', UPDATE_ERROR_TEXT[updateError]);
+  else if (updateOffer) tell(`Version ${updateOffer.version} is available`, 'The banner at the top has the details.');
+  else tell('Up to date', `You have version ${app.getVersion()}.`);
+}
+let updateTimers = false;
+function startUpdateChecks(): void {
+  if (updateTimers) return;
+  updateTimers = true;
+  const tick = (): void => {
+    try {
+      const last = updateLastChecked();
+      if (settings().checkUpdates === 1 && (last === null || Date.now() - last >= UPDATE_EVERY_MS)) void checkForUpdates(false);
+    } catch { /* locked or not open yet: the next tick tries again */ }
+  };
+  setTimeout(tick, 30_000).unref();
+  setInterval(tick, 60 * 60 * 1000).unref();
+}
+const startedFile = (): string => join(appDir, 'update-started.txt');
+const resultFile = (): string => join(appDir, 'update-result.txt');
+/**
+ * Tells a pending update helper that this version is running ("starting", written before the data opens, so a Keychain
+ * password prompt does not look like a failed start) and later that its window has loaded ("ready").
+ */
+function markUpdateStep(state: 'starting' | 'ready'): void {
+  try {
+    // Written to a temporary file and renamed, so the helper never reads a half-written marker.
+    const tmp = `${startedFile()}.tmp`;
+    writeFileSync(tmp, `${state} ${app.getVersion()} ${process.pid}`);
+    renameSync(tmp, startedFile());
+  } catch { /* if no marker can be written the helper stops this app by its process and rolls back, data included */ }
+}
+let pageLoaded = false;
+/** Tells a pending update helper the new version is up. Only when the data is open (or waiting for Touch ID): a recovery or lock screen is not "ready". */
+function updateReady(): void {
+  if (pageLoaded && (lock === null || lock.reason === 'touch_id')) markUpdateStep('ready');
+}
+/** A few seconds after the window loads (the helper may still be writing its result): shows how the last update ended and clears leftovers. */
+function showUpdateResult(): void {
+  let text: string;
+  try { text = readFileSync(resultFile(), 'utf8'); } catch { return; }
+  const r = parseResult(text);
+  if (!r) { try { rmSync(resultFile(), { force: true }); } catch { /* ignore */ } return; }
+  try { rmSync(resultFile(), { force: true }); } catch { /* shown once at most */ }
+  // Only when the update ended cleanly are the hidden copies and the data copy not needed any more. After a failure one of
+  // them may be the only working app (the message says where), so they stay.
+  if (r.kind !== 'failed') try {
+    for (const n of ['update-before.lcdb', 'update-before.lcdb.prev', 'update-before.lcdb.tmp']) rmSync(join(appDir, n), { force: true });
+    const parent = app.isPackaged ? dirname(bundlePath(process.execPath) ?? '') : '';
+    if (parent && parent !== '.') for (const n of readdirSync(parent)) if (/^\.LiveOnCam-(new|old)-.+\.app(\.bad)?$/.test(n)) rmSync(join(parent, n), { recursive: true, force: true });
+    for (const n of readdirSync(app.getPath('temp'))) if (/^LiveOnCam-update-/.test(n)) rmSync(join(app.getPath('temp'), n), { recursive: true, force: true });
+  } catch { /* leftovers are harmless; the next update clears them */ }
+  const m = resultMessage(r, app.getVersion());
+  if ('notice' in m) { if (win && !win.isDestroyed()) win.webContents.send('notice', m.notice); }
+  else void askConfirm(m.window);
+}
+/** The progress window: drawn by the page, kept here so a reload of the page draws it again. Null closes it. */
+let progressView: ProgressView | null = null;
+function setProgress(view: ProgressView | null): void {
+  if (view && progressProblem(view)) return;
+  progressView = view;
+  if (win && !win.isDestroyed()) win.webContents.send('progress:show', view);
+}
+async function installUpdate(): Promise<void> {
+  const info = updateOffer;
+  if (!info || updateBusy || !updateCanInstall()) return;
+  const answer = await askConfirm(updateQuestion(APP_DISPLAY_NAME, app.getVersion(), info.version));
+  if (answer !== 1) return;
+  updateBusy = true;
+  pushSnapshot();
+  const steps = [UPDATE_STEPS.download, UPDATE_STEPS.check, UPDATE_STEPS.replace, UPDATE_STEPS.restart];
+  const show = (current: number, fraction: number | null, text = `Version ${info.version}. Please leave the app open.`): void =>
+    setProgress({ title: `Updating ${APP_DISPLAY_NAME}`, text, steps, current, fraction });
+  let lastDraw = 0;
+  const installed = bundlePath(process.execPath);
+  let work = '';
+  let staged = '';
+  try {
+    work = await mkdtemp(join(app.getPath('temp'), 'LiveOnCam-update-'));
+    if (!installed || !installed.endsWith('.app')) throw new Error('This copy of the app is not installed in a folder, so it cannot replace itself.');
+    const parent = dirname(installed);
+    try { accessSync(parent, fsConstants.W_OK); } catch { throw new Error(`The folder “${parent}” cannot be written to by this account.`); }
+    show(0, 0);
+    const { dmgPath } = await downloadVerified(fetch as unknown as Fetch, info, UPDATE_PUBLIC_KEYS, work, (done, total) => {
+      const now = Date.now();
+      if (now - lastDraw < 250) return; // at most four redraws a second
+      lastDraw = now;
+      show(0, total ? done / total : null);
+    }, () => show(1, null));
+    staged = join(parent, `.LiveOnCam-new-${info.version}.app`);
+    await stageApp(updateRunner, dmgPath, { runningApp: installed, expectedId: BUNDLE_ID, version: info.version, dest: staged, mount: join(work, 'mount') });
+    // A copy of the data as it is now, put back if the update is rolled back (a new version may have changed the data's format).
+    const before = join(appDir, 'update-before.lcdb');
+    saver?.saveIfChanged();
+    const encryptedNow = saver && existsSync(join(dataDir, ENC_FILE)) ? saver.encrypted() : null;
+    if (encryptedNow) {
+      writeAtomic(before, encryptedNow);
+      backUpNow('safety');
+    }
+    show(2, null);
+    const script = join(work, 'swap.sh');
+    writeFileSync(script, swapScript({
+      pid: process.pid, appPath: installed, newPath: staged, oldPath: join(parent, `.LiveOnCam-old-${app.getVersion()}.app`),
+      startedFile: startedFile(), resultFile: resultFile(), version: info.version,
+      ...(encryptedNow ? { restoreFrom: before, restoreTo: join(dataDir, ENC_FILE) } : {}), startWaitSeconds: 60, readyWaitSeconds: 600, quitWaitSeconds: 30,
+    }), { mode: 0o700 });
+    show(3, null, `${APP_DISPLAY_NAME} reopens as version ${info.version}.`);
+    spawn('/bin/sh', [script], { detached: true, stdio: 'ignore' }).unref();
+    app.quit();
+  } catch (e) {
+    updateBusy = false;
+    setProgress(null);
+    if (work) await rm(work, { recursive: true, force: true }).catch(() => undefined);
+    if (staged) await rm(staged, { recursive: true, force: true }).catch(() => undefined);
+    const why = e instanceof Error ? e.message : String(e);
+    pushSnapshot();
+    if (await askConfirm(updateFailed(app.getVersion(), why)) === 0) clipboard.writeText(`${APP_DISPLAY_NAME} ${app.getVersion()}: update to ${info.version} failed: ${why}`);
+  }
+}
+
 function handle(channel: string, fn: (...args: unknown[]) => unknown): void {
   ipcMain.handle(channel, (e, ...args: unknown[]) => {
     if (!fromOwnPage(e)) throw new Error('Request refused');
     // While locked only the lock screens' own requests are answered.
-    if (lock && !channel.startsWith('startup:') && !channel.startsWith('folder:') && channel !== 'app:quit') throw new Error('Locked');
+    if (lock && !channel.startsWith('startup:') && !channel.startsWith('folder:') && channel !== 'app:quit' && !channel.startsWith('confirm:')) throw new Error('Locked');
     return fn(...args);
   });
 }
@@ -1266,9 +1498,35 @@ function registerIpc(): void {
     store.setSetting('browser', value);
     pushSnapshot();
   });
+  handle('confirm:answer', (id: unknown, index: unknown) => { confirmBroker.answer(id, index); });
   handle('privacy:quickHideKey', (accelerator: unknown) => setQuickHideKey(accelerator));
   if (__DEV_TOOLS__) {
     handle('dev:simulate', (kind: unknown) => { simKind = parseSim(kind); pushSnapshot(); });
+    handle('dev:sampleConfirm', async (which: unknown) => {
+      const samples: Record<string, ConfirmRequest> = {
+        move: { title: 'Move to Applications?', text: `${APP_DISPLAY_NAME} is running from your Downloads folder. In Applications it can update itself.`,
+          buttons: [{ label: 'Not now' }, { label: 'Move to Applications', kind: 'primary' }], defaultIndex: 1, cancelIndex: 0 },
+        update: { title: 'Update available', text: 'Version 1.1.0 is ready. You have 1.0.0.\n\n**What changes:** nothing about your cams or settings.',
+          buttons: [{ label: 'Later' }, { label: 'Update', kind: 'primary' }], defaultIndex: 1, cancelIndex: 0 },
+        failed: { title: 'The update was not installed', text: 'The download did not carry the expected signature, so it was deleted. Nothing changed: you still have 1.0.0.',
+          buttons: [{ label: 'Copy details' }, { label: 'Close', kind: 'primary' }], defaultIndex: 1, cancelIndex: 1, badge: 'problem' },
+        uninstall: { title: `Uninstall ${APP_DISPLAY_NAME}?`, text: '**Remove app only** keeps your cams and settings on this Mac, in case you install it again.\n\n**Remove app and data** also deletes your cams, favorites, settings, backups and the encryption key. It cannot be undone. Cam lists you exported are kept.',
+          buttons: [{ label: 'Remove app and data', kind: 'danger' }, { label: 'Remove app only' }, { label: 'Cancel', kind: 'primary' }], defaultIndex: 2, cancelIndex: 2, stacked: true },
+      };
+      if (which === 'progress') {
+        // Made-up progress: every step in turn, then it closes. Nothing is downloaded or changed.
+        const steps = [UPDATE_STEPS.download, UPDATE_STEPS.check, UPDATE_STEPS.replace, UPDATE_STEPS.restart];
+        const view = (current: number, fraction: number | null): ProgressView => ({ title: `Updating ${APP_DISPLAY_NAME}`, text: 'Version 1.1.0. Please leave the app open.', steps, current, fraction });
+        for (let i = 0; i <= 10; i++) { setProgress(view(0, i / 10)); await new Promise((r) => setTimeout(r, 250)); }
+        for (const s of [1, 2, 3]) { setProgress(view(s, null)); await new Promise((r) => setTimeout(r, 1000)); }
+        setProgress(null);
+        return;
+      }
+      const sample = samples[String(which)];
+      if (!sample) return;
+      const i = await askConfirm(sample);
+      if (win && !win.isDestroyed()) win.webContents.send('notice', { title: 'Sample confirmation', sub: i < 0 ? 'Dismissed.' : `You chose: ${sample.buttons[i]?.label ?? '?'}.` });
+    });
     handle('dev:resetLegal', () => {
       store.setSetting('legalVersion', '');
       store.setSetting('legalAcceptedAt', '');
@@ -1335,12 +1593,10 @@ function registerIpc(): void {
   });
   handle('folder:useDefault', async () => {
     if (lock?.reason !== 'no_folder' || !win) return;
-    const { response } = await dialog.showMessageBox(win, {
-      type: 'warning', message: 'Use the default folder?',
-      detail: `Your list in ${shortPath(dataDir)} is not touched. The app opens the data in its default folder, or an empty list if there is none.`,
-      buttons: ['Cancel', 'Use Default Folder'], defaultId: 0, cancelId: 0,
-    });
-    if (response !== 1) return;
+    const answer = await askConfirm(confirmAction('Use the default folder?',
+      `Your list in ${shortPath(dataDir)} is not touched. The app opens the data in its default folder, or an empty list if there is none.`,
+      'Use Default Folder', false));
+    if (answer !== 0) return;
     writeLocation(appDir, null);
     app.relaunch(); app.exit(0);
   });
@@ -1389,6 +1645,7 @@ function registerIpc(): void {
     }
     pushSnapshot();
   });
+  handle('update:check', () => checkForUpdates(true));
   handle('banner:showHidden', () => { bannerBoard.showAll(); pushSnapshot(); });
   handle('banner:action', (idArg, actionArg) => {
     const id = String(idArg);
@@ -1398,6 +1655,8 @@ function registerIpc(): void {
     } else if (action === 'copy_diagnostics') clipboard.writeText(diagnosticsText());
     else if (action === 'show_folder') void shell.openPath(dataDir);
     else if (action === 'choose_folder') void chooseDataFolder();
+    else if (action === 'update') void installUpdate();
+    else if (action === 'whats_new') { if (updateOffer) void shell.openExternal(updateOffer.notesUrl); }
     else if (action === 'skip_key') {
       const provider = id.replace(/^key-missing:/, '');
       if (keys?.providers().includes(provider as ProviderId)) keys.skip(provider as ProviderId, true);
@@ -1432,6 +1691,7 @@ function buildMenu(): void {
       label: APP_DISPLAY_NAME,
       submenu: [
         { role: 'about', label: `About ${APP_DISPLAY_NAME}` },
+        { label: 'Check for Updates…', click: () => void checkForUpdatesFromMenu() },
         { type: 'separator' },
         { label: 'Settings…', accelerator: 'CmdOrCtrl+,', click: send('open-settings') },
         { type: 'separator' },
@@ -1439,6 +1699,7 @@ function buildMenu(): void {
         { type: 'separator' },
         { role: 'hide', label: `Hide ${APP_DISPLAY_NAME}` }, { role: 'hideOthers' }, { role: 'unhide' },
         { type: 'separator' },
+        ...(app.isPackaged ? [{ label: `Uninstall ${APP_DISPLAY_NAME}…`, click: () => void uninstallApp() }, { type: 'separator' as const }] : []),
         { role: 'quit', label: `Quit ${APP_DISPLAY_NAME}` },
       ],
     },
@@ -1528,7 +1789,19 @@ function createWindow(): void {
   });
   win.on('focus', () => { void refreshBrowsers(); askTouchIdIfLocked(); });
   win.on('show', () => askTouchIdIfLocked());
-  win.on('closed', () => { win = null; });
+  win.on('closed', () => { win = null; confirmBroker.cancelAll(); });
+  win.webContents.on('did-finish-load', () => { if (progressView) setProgress(progressView); });
+  win.webContents.once('did-finish-load', () => { startUpdateChecks(); pageLoaded = true; updateReady(); setTimeout(showUpdateResult, 4000).unref(); });
+  // The move question comes only once the list is open: a lock screen is no place for it, and unlocking reloads the page,
+  // which would cancel the question and count as "Not now".
+  win.webContents.on('did-finish-load', () => {
+    if (lock !== null || moveOffered) return;
+    moveOffered = true;
+    void offerMoveToApplications();
+  });
+  // A reload (or a crash) of the page takes an open question with it: count it as cancelled.
+  win.webContents.on('did-start-navigation', (_e, _url, _inPlace, isMainFrame) => { if (isMainFrame) confirmBroker.cancelAll(); });
+  win.webContents.on('render-process-gone', () => confirmBroker.cancelAll());
 }
 
 // ---- MyFreeCams: one guest connection; status changes for our rooms arrive as they happen.
@@ -1617,6 +1890,7 @@ if (debugRequested || !app.requestSingleInstanceLock()) {
 
 function startApp(): void {
   app.whenReady().then(async () => {
+    markUpdateStep('starting');
     protocol.handle('lcc-thumb', serveThumb);
     registerIpc();
     const missing = dataDir === appDir ? null : folderProblem(dataDir);

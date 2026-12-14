@@ -18,5 +18,6 @@ export function setBundleNames(xml) {
   return out;
 }
 
-export const BUNDLE_INFO = { CFBundleDevelopmentRegion: 'en', LSMinimumSystemVersion: '12.0', NSHumanReadableCopyright: '© 2026 WindfallHouse. Free and made for fun. Provided as is. MIT License.' };
+// The lowest macOS the app declares. Never lower than Electron's own (45.7.0 declares 13.0 for the app and its framework); check again whenever Electron is upgraded. The README and the page say the same.
+export const BUNDLE_INFO = { CFBundleDevelopmentRegion: 'en', LSMinimumSystemVersion: '13.0', NSHumanReadableCopyright: '© 2026 WindfallHouse. Free and made for fun. Provided as is. MIT License.' };
 

@@ -15,6 +15,8 @@ const [appPath] = await packager({
   dir: '.',
   out: process.env.LCC_PACKAGE_DIR ?? '.package',
   overwrite: true,
+  // The MIT license travels with the app (Contents/Resources/LICENSE), as the license asks of every copy.
+  extraResource: ['LICENSE'],
   platform: 'darwin',
   arch: process.env.LCC_ARCH ?? process.arch,
   electronVersion,

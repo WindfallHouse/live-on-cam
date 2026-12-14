@@ -44,7 +44,7 @@ test('diagnostics hold no cam names', () => {
   const text = buildDiagnostics({
     generatedAt: 0,
     app: { version: '0.19.0', electron: '45', node: '24', os: 'macOS 15', arch: 'arm64', installed: true },
-    settings: { refreshMinutes: 15, quietAfterDays: 21, liveRecheckMinutes: 3, alertRepeatMinutes: 30, groupAlerts: 1, alertSound: 1, blurThumbs: 0, blurWhenAway: 0, hideFromCapture: 0, genericAlerts: 0, incognito: 1, showThumbs: 1, quietEveryMinutes: 60, archiveDays: 7, lockIdleMinutes: 5 },
+    settings: { refreshMinutes: 15, quietAfterDays: 21, liveRecheckMinutes: 3, alertRepeatMinutes: 30, groupAlerts: 1, alertSound: 1, blurThumbs: 0, blurWhenAway: 0, hideFromCapture: 0, genericAlerts: 0, incognito: 1, showThumbs: 1, checkUpdates: 1, quietEveryMinutes: 60, archiveDays: 7, lockIdleMinutes: 5 },
     alerts: { muted: false, bellsOn: 0 },
     rooms,
     health: [{ provider: 'chaturbate', state: 'ok', rooms: 1, detail: 'Working' }],
@@ -62,7 +62,7 @@ test('diagnostics replace the data, app and backup folders, and external drive n
     generatedAt: 0,
     paths: { '<data folder>': '/Volumes/My Drive/Private/LiveOnCam', '<app folder>': '/Users/someone/Library/Application Support/LiveOnCam', '<backup folder>': '/Users/someone/Library/Application Support/LiveOnCam Backups' },
     app: { version: '0.23.0', electron: '45', node: '24', os: 'macOS 15', arch: 'arm64', installed: true },
-    settings: { refreshMinutes: 15, quietAfterDays: 21, liveRecheckMinutes: 3, alertRepeatMinutes: 30, groupAlerts: 1, alertSound: 1, blurThumbs: 0, blurWhenAway: 0, hideFromCapture: 0, genericAlerts: 0, incognito: 1, showThumbs: 1, quietEveryMinutes: 60, archiveDays: 7, lockIdleMinutes: 5 },
+    settings: { refreshMinutes: 15, quietAfterDays: 21, liveRecheckMinutes: 3, alertRepeatMinutes: 30, groupAlerts: 1, alertSound: 1, blurThumbs: 0, blurWhenAway: 0, hideFromCapture: 0, genericAlerts: 0, incognito: 1, showThumbs: 1, checkUpdates: 1, quietEveryMinutes: 60, archiveDays: 7, lockIdleMinutes: 5 },
     alerts: { muted: false, bellsOn: 0 }, rooms: [], health: [], checks: {}, gaps: {},
     log: [
       { at: 0, provider: null, level: 'error', message: "Saving failed: EACCES, open '/Volumes/My Drive/Private/LiveOnCam/live-on-cam.lcdb.tmp'" },

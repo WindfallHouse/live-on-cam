@@ -17,6 +17,8 @@ export interface BannerInput {
   failedRooms: Partial<Record<ProviderId, number>>;
   /** Sites that need a key, with how many of the owner's rooms are on each. */
   keys?: Array<{ provider: ProviderId; status: KeyStatus; rooms: number }>;
+  /** A newer version found by the update check, if any. */
+  update?: { version: string; current: string; canInstall: boolean } | null;
 }
 
 function clock(ts: number): string {
@@ -24,8 +26,8 @@ function clock(ts: number): string {
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 
-const RANK = { error: 0, warning: 1 } as const;
-const ORDER = ['data', 'key', 'unexpected', 'down', 'rate', 'internet'];
+const RANK = { error: 0, warning: 1, info: 2 } as const;
+const ORDER = ['data', 'key', 'unexpected', 'down', 'rate', 'internet', 'update'];
 
 export function computeBanners(i: BannerInput): Banner[] {
   const out: Array<Banner & { order: number }> = [];
@@ -42,6 +44,18 @@ export function computeBanners(i: BannerInput): Banner[] {
         { label: 'What happened', value: redact(i.saveError, []) },
         { label: 'What it means', value: 'The app keeps working from memory. Changes since the last save are lost if the app quits before a save works.' },
         { label: 'Next try', value: 'Within a few seconds, or press Retry' },
+      ],
+    });
+  }
+
+  if (i.update) {
+    add('update', {
+      id: `update:${i.update.version}`, severity: 'info',
+      text: `Version ${i.update.version} is available. You have ${i.update.current}.${i.update.canInstall ? '' : ' Get it from the release page.'}`,
+      actions: i.update.canInstall ? ['whats_new', 'update'] : ['whats_new'],
+      details: [
+        { label: 'What happens', value: i.update.canInstall ? 'Nothing installs until you press Update. The app then downloads the new version, checks it, replaces itself and restarts. Your cams and settings stay.' : 'This copy of the app cannot update itself (it is not an installed release build), so What\u2019s new opens the release page, where the new version can be downloaded.' },
+        { label: 'Not now', value: 'Close this message. It comes back for the next version.' },
       ],
     });
   }

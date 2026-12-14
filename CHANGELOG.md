@@ -1,4 +1,5 @@
 # Changelog
 
-## Unreleased
-- First public release. Notes are written by hand for each release.
+## 1.0.0-beta.1
+- First beta of Live & On Cam 1.0.0, for testing the install and the in-app update on real Macs. Needs a Mac with an Apple silicon chip and macOS 13 or later.
+- Updates are offered inside the app and install only when you click Update, after a signature check. A beta is also offered newer betas.

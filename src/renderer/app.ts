@@ -5,13 +5,15 @@ const isMuteChoiceValue = (v: string): v is MuteChoice => v === 'off' || PAUSE_O
 import { LOCK_IDLE_STEPS, PAUSE_OPTIONS, PROVIDER_NAMES, SETTING_CHOICES } from '../shared/types.ts';
 import { PromptGate } from '../shared/promptgate.ts';
 import { sortByName, sortInactive, sortNotEnabled, sortRecentlyOffline } from './sort.ts';
-import { clock, esc, INACTIVE_TEXT, lastOnlineText, matchesQuery, sinceText } from './format.ts';
+import { clock, emptyListHtml, pauseMenuLabel, esc, INACTIVE_TEXT, lastOnlineText, matchesQuery, sinceText } from './format.ts';
 import { HEALTH_LABEL, noneLiveTitle, statusChecksRunning } from '../shared/messages.ts';
-import { PROVIDER_ICONS } from './icons.ts';
+import { APP_ICON, PROVIDER_ICONS } from './icons.ts';
+import { confirmParagraphs, type ConfirmOffer } from '../shared/confirm.ts';
+import { overallPercent, stepStates, type ProgressView } from '../shared/progress.ts';
 import { BROWSER_SYSTEM, browserByName, canGoPrivate, supportedBrowser } from '../shared/browsers.ts';
 import { showAccelerator } from '../shared/privacy.ts';
 import { APP_DISPLAY_NAME } from '../shared/appname.ts';
-import { AFFILIATE_NOTE, LEGAL_INTRO, LEGAL_STATEMENTS, LICENSE_STATEMENT, LICENSE_TEXT, USES_AFFILIATE_LINKS } from '../shared/legal.ts';
+import { AFFILIATE_NOTE, LEGAL_INTRO, LEGAL_STATEMENTS, TERMS_STATEMENT, TERMS_TEXT, USES_AFFILIATE_LINKS } from '../shared/legal.ts';
 
 declare global {
   interface Window { lcc: LccApi }
@@ -33,7 +35,7 @@ const root = document.getElementById('app') as HTMLElement;
 // The page is built once; only the toolbar, the filter row and the content are re-rendered,
 // so text typed in the add panel survives refreshes.
 /** Developer tools group: only built into the developer's own builds (see __DEV_TOOLS__ in scripts/build.mjs). */
-const DEV_GROUP = '<div class="sgroup" id="g-developer"><h3>Developer tools</h3><div class="scard" id="devtools"><div class="srow dev-warn"><div class="srow-text"><span class="hint" data-warn>Shown only to the developer, in builds made on the developer&#39;s Mac. Not in the released app.</span></div></div><div id="devRows"><div class="srow"><div class="srow-text"><b>First-run confirmation</b><span class="hint">Forget your acceptance and show the screen again. Checking stops until you continue.</span></div><div class="srow-ctl"><button class="secondary" data-action="devLegal">Show again</button></div></div><div class="srow"><div class="srow-text"><b>Recovery key sheet</b><span class="hint">The sheet shown once when the data is first encrypted.</span></div><div class="srow-ctl"><button class="secondary" data-action="devRecovery">Show as first time</button></div></div><div class="srow"><div class="srow-text"><b>Sample notifications</b><span class="hint">Sends the macOS notification and the in-window notice, as if a made-up cam had its bell on.</span></div><div class="srow-ctl"><button class="secondary" data-action="devNotice" data-kind="back_online">Back online</button><button class="secondary" data-action="devNotice" data-kind="now_public">Now public</button></div></div><div class="srow dev-sim"><div class="srow-text"><b>Pretend a condition</b><span class="hint">Shows the real banner, labelled “Simulation:”. Closing the banner ends it. Checking and your data are not affected.</span><div class="dev-btns"><button class="secondary" data-action="devSim" data-kind="no_internet">No internet</button><button class="secondary" data-action="devSim" data-kind="rate_limited">Rate limited</button><button class="secondary" data-action="devSim" data-kind="site_down">Site not responding</button><button class="secondary" data-action="devSim" data-kind="unexpected_data">Unexpected data</button><button class="secondary" data-action="devSim" data-kind="data_folder">Data folder unavailable</button></div></div></div></div><div id="siteKeys"></div></div></div>';
+const DEV_GROUP = '<div class="sgroup" id="g-developer"><h3>Developer tools</h3><div class="scard" id="devtools"><div class="srow dev-warn"><div class="srow-text"><span class="hint" data-warn>Shown only to the developer, in builds made on the developer&#39;s Mac. Not in the released app.</span></div></div><div id="devRows"><div class="srow"><div class="srow-text"><b>First-run confirmation</b><span class="hint">Forget your acceptance and show the screen again. Checking stops until you continue.</span></div><div class="srow-ctl"><button class="secondary" data-action="devLegal">Show again</button></div></div><div class="srow"><div class="srow-text"><b>Recovery key sheet</b><span class="hint">The sheet shown once when the data is first encrypted.</span></div><div class="srow-ctl"><button class="secondary" data-action="devRecovery">Show as first time</button></div></div><div class="srow"><div class="srow-text"><b>Sample notifications</b><span class="hint">Sends the macOS notification and the in-window notice, as if a made-up cam had its bell on.</span></div><div class="srow-ctl"><button class="secondary" data-action="devNotice" data-kind="back_online">Back online</button><button class="secondary" data-action="devNotice" data-kind="now_public">Now public</button></div></div><div class="srow"><div class="srow-text"><b>Confirmation windows</b><span class="hint">The app&#39;s own question windows, with made-up text. Shows what you chose.</span></div><div class="srow-ctl"><button class="secondary" data-action="devConfirm" data-kind="move">Move</button><button class="secondary" data-action="devConfirm" data-kind="update">Update</button><button class="secondary" data-action="devConfirm" data-kind="failed">Failed</button><button class="secondary" data-action="devConfirm" data-kind="uninstall">Uninstall</button><button class="secondary" data-action="devConfirm" data-kind="progress">Updating</button></div></div><div class="srow dev-sim"><div class="srow-text"><b>Pretend a condition</b><span class="hint">Shows the real banner, labelled “Simulation:”. Closing the banner ends it. Checking and your data are not affected.</span><div class="dev-btns"><button class="secondary" data-action="devSim" data-kind="no_internet">No internet</button><button class="secondary" data-action="devSim" data-kind="rate_limited">Rate limited</button><button class="secondary" data-action="devSim" data-kind="site_down">Site not responding</button><button class="secondary" data-action="devSim" data-kind="unexpected_data">Unexpected data</button><button class="secondary" data-action="devSim" data-kind="data_folder">Data folder unavailable</button></div></div></div></div><div id="siteKeys"></div></div></div>';
 root.innerHTML = `
   <div class="top">
     <div class="toolbar" id="tb"></div>
@@ -59,7 +61,8 @@ root.innerHTML = `
         <div class="sgroup" id="g-opening"><h3>Opening cams</h3><div class="scard"><div class="srow"><div class="srow-text"><b>Browser</b><span class="hint">Open cams in your chosen browser.</span></div><div class="srow-ctl"><select id="browserSelect" aria-label="Browser"></select></div></div><div class="srow"><div class="srow-text"><b>Open in a private window</b><span class="hint" id="privateHint">Use a private window when opening a cam.</span></div><div class="srow-ctl"><button class="switch" role="switch" aria-checked="false" aria-label="Open in a private window" data-toggle="incognito" id=privateSwitch><i></i></button></div></div><div class="srow"><div class="srow-text"><b>Show previews</b><span class="hint">Pull live preview images. Each site refreshes their previews at a different frequency. Turning this off shows the performer's avatar or the site's logo.</span></div><div class="srow-ctl"><button class="switch" role="switch" aria-checked="false" aria-label="Show previews" data-toggle="showThumbs"><i></i></button></div></div></div></div>
         <div class="sgroup" id="g-privacy"><h3>Privacy and security</h3><div class="scard"><div class="srow"><div class="srow-text"><b>Database encryption</b><span class="hint"><span id="encHint"></span></span></div><div class="srow-ctl"><span class="chip" id="encChip"></span><button class="secondary" data-action="showRecovery" id="recoveryBtn">Show recovery key…</button></div></div><div class="srow"><div class="srow-text"><b>Require authentication to open</b><span class="hint"><span id="touchIdHint"></span></span></div><div class="srow-ctl"><button class="switch" role="switch" aria-checked="false" aria-label="Require authentication to open" data-action="touchId" id="touchIdSwitch"><i></i></button></div></div><div class="srow" id="lockIdleRow"><div class="srow-text"><b>Lock when idle</b><span class="hint">Locks the app when your Mac sleeps, the screen locks or your Mac has been idle for a set time.</span></div><div class="srow-ctl"><select id="lockIdleSelect" aria-label="Lock when idle"></select></div></div><div class="srow"><div class="srow-text"><b>Blur images</b><span class="hint">Live previews and avatars are blurred until you hover on the card.</span></div><div class="srow-ctl"><button class="switch" role="switch" aria-checked="false" aria-label="Blur images" data-toggle="blurThumbs"><i></i></button></div></div><div class="srow"><div class="srow-text"><b>Blur the app</b><span class="hint">The app is blurred while you are in another app.</span></div><div class="srow-ctl"><button class="switch" role="switch" aria-checked="false" aria-label="Blur the app" data-toggle="blurWhenAway"><i></i></button></div></div><div class="srow"><div class="srow-text"><b>Hide from screen sharing and recordings</b><span class="hint">The window appears black in screen shares, recordings and screenshots.</span></div><div class="srow-ctl"><button class="switch" role="switch" aria-checked="false" aria-label="Hide from screen sharing and recordings" data-toggle="hideFromCapture"><i></i></button></div></div><div class="srow"><div class="srow-text"><b>Quick-hide shortcut</b><span class="hint"><span id="quickHideHint">Hides the window instantly, and shows it again when pressed again.</span></span></div><div class="srow-ctl"><span class="value" id="quickHideKey"></span><button class="secondary" data-action="quickHideChange" id="quickHideChange">Change…</button></div></div><div class="srow"><div class="srow-text"><b>Generic notification text</b><span class="hint">Notifications do not display cam names. Clicking opens the app instead of the cam.</span></div><div class="srow-ctl"><button class="switch" role="switch" aria-checked="false" aria-label="Generic notification text" data-toggle="genericAlerts"><i></i></button></div></div></div></div>
         <div class="sgroup" id="g-data"><h3>Data</h3><div class="scard"><div class="srow"><div class="srow-text"><span class="hint">Your data is stored locally. Your key is located in the macOS Keychain.</span></div></div><div class="srow"><div class="srow-text"><b>Data folder</b><span class="hint"><span id="dataHint"></span></span></div><div class="srow-ctl"><button class="secondary" data-action="showData">Show</button><button class="secondary" data-action="chooseData">Choose…</button></div></div><div class="srow"><div class="srow-text"><b>Import / export cams</b><span class="hint">Import a list of cams from a .txt file: one link per line, with the word favorite after a link to mark a favorite. Export writes the same format as plain text, so anyone who opens it can read your list.</span></div><div class="srow-ctl"><button class="secondary" data-action="import">Import…</button><button class="secondary" data-action="exportList">Export…</button></div></div><div class="srow"><div class="srow-text"><b>Backups</b><span class="hint"><span id="backupHint"></span></span></div><div class="srow-ctl"><button class="secondary" data-action="showBackups">Show</button><button class="secondary" data-action="chooseBackups">Choose…</button><button class="secondary" id="backupDefault" data-action="backupDefault" hidden>Use default</button><button class="secondary" data-action="restore">Restore…</button></div></div><div class="srow"><div class="srow-text"><b>Back up now</b><span class="hint"><span id="backupLast"></span></span></div><div class="srow-ctl"><button class="secondary" data-action="backupNow">Back up now</button></div></div></div></div>
-        <div class="sgroup" id="g-app"><h3>App</h3><div class="scard"><div class="srow"><div class="srow-text"><b>Version</b></div><div class="srow-ctl"><span class="value" id="versionValue"></span></div></div><div class="srow"><div class="srow-text"><b>Terms accepted</b><span class="hint"><span id="legalHint"></span></span></div><div class="srow-ctl"><button class="secondary" data-action="viewLicense">View terms</button></div></div><div class="srow"><div class="srow-text"><b>Export diagnostics</b><span class="hint">Found a bug and want to report it? Please include this diagnostic report. It documents your settings, each site&#39;s connection status, refresh timing and recent errors. Cam names, links and folder paths are <i>excluded</i> from the report to protect your privacy.</span></div><div class="srow-ctl"><button class="secondary" data-action="diagnosticsCopy">Copy</button><button class="secondary" data-action="diagnostics">Export…</button></div></div></div></div>
+        <div class="sgroup" id="g-updates"><h3>Updates</h3><div class="scard"><div class="srow"><div class="srow-text"><b>Version</b><span class="hint" id="updateStatus"></span></div><div class="srow-ctl"><span class="value" id="versionValue"></span><button class="secondary" data-action="checkUpdates" id="checkUpdatesBtn">Check now</button></div></div><div class="srow"><div class="srow-text"><b>Check for updates</b><span class="hint">Once a day the app asks GitHub which version is newest. It sends nothing about you or your cams.</span></div><div class="srow-ctl"><button class="switch" role="switch" aria-checked="true" aria-label="Check for updates" data-toggle="checkUpdates"><i></i></button></div></div></div></div>
+        <div class="sgroup" id="g-app"><h3>App</h3><div class="scard"><div class="srow"><div class="srow-text"><b>Terms accepted</b><span class="hint"><span id="legalHint"></span></span></div><div class="srow-ctl"><button class="secondary" data-action="viewLicense">View terms</button></div></div><div class="srow"><div class="srow-text"><b>Export diagnostics</b><span class="hint">Found a bug and want to report it? Please include this diagnostic report. It documents your settings, each site&#39;s connection status, refresh timing and recent errors. Cam names, links and folder paths are <i>excluded</i> from the report to protect your privacy.</span></div><div class="srow-ctl"><button class="secondary" data-action="diagnosticsCopy">Copy</button><button class="secondary" data-action="diagnostics">Export…</button></div></div></div></div>
         ${__DEV_TOOLS__ ? DEV_GROUP : ''}
       </div>
     </section>
@@ -114,6 +117,8 @@ const recoveryBtn = document.getElementById('recoveryBtn') as HTMLButtonElement;
 const backupLast = document.getElementById('backupLast') as HTMLElement;
 const dataHint = document.getElementById('dataHint') as HTMLElement;
 const versionValue = document.getElementById('versionValue') as HTMLElement;
+const updateStatus = document.getElementById('updateStatus') as HTMLElement;
+const checkUpdatesBtn = document.getElementById('checkUpdatesBtn') as HTMLButtonElement;
 const legalHint = document.getElementById('legalHint') as HTMLElement;
 const backupHint = document.getElementById('backupHint') as HTMLElement;
 const backupDefault = document.getElementById('backupDefault') as HTMLElement;
@@ -288,7 +293,7 @@ function panelOf(r: Room): PanelId | 'live' {
 
 /** Banners whose Details are open. */
 const openBanners = new Set<string>();
-const BANNER_ACTION_TEXT: Record<BannerAction, string> = { retry: 'Retry', copy_diagnostics: 'Copy diagnostics', show_folder: 'Show folder', choose_folder: 'Choose folder…', add_key: 'Add key…', skip_key: 'Do not remind me' };
+const BANNER_ACTION_TEXT: Record<BannerAction, string> = { retry: 'Retry', copy_diagnostics: 'Copy diagnostics', show_folder: 'Show folder', choose_folder: 'Choose folder…', add_key: 'Add key…', skip_key: 'Do not remind me', update: 'Update…', whats_new: 'What\'s new' };
 const WARN_ICON = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.2l6.2 11H1.8z"/><path d="M8 6.6v3M8 11.6v.1"/></svg>';
 function bannersHtml(list: Banner[]): string {
   return list.map((b) => {
@@ -448,7 +453,7 @@ function bellButton(s: Snapshot, now: number): string {
   const title = muted ? mutedText(s, now) : 'Notifications';
   const menu = !bellMenuOpen ? '' : `<div class="menu" role="menu">${muted
     ? '<button role="menuitem" data-mute="off">Resume notifications</button>'
-    : PAUSE_OPTIONS.map((o) => `<button role="menuitem" data-mute="${o.id}">Pause: ${esc(o.label.toLowerCase())}</button>`).join('')}
+    : PAUSE_OPTIONS.map((o) => `<button role="menuitem" data-mute="${o.id}">${esc(pauseMenuLabel(o.label))}</button>`).join('')}
     <div class="menu-sep"></div><button role="menuitem" data-action="notifPrefs">Notification settings…</button></div>`;
   return `<div class="bell-wrap"><button class="icon-btn bell-btn${muted ? ' muted' : ''}" data-action="bellMenu" aria-haspopup="menu" aria-expanded="${bellMenuOpen}" aria-label="${esc(title)}" title="${esc(title)}">${muted ? ICON.bellMuted : ICON.bell}${muted ? `<span class="left">${esc(muteLeft(s, now))}</span>` : ''}</button>${menu}</div>`;
 }
@@ -534,7 +539,9 @@ function render(): void {
   encChip.className = `chip ${sec.encrypted ? 'ok' : 'warn'}`;
   recoveryBtn.hidden = !sec.encrypted;
   versionValue.textContent = s.system.version;
-  legalHint.textContent = `You confirmed your age, local law, your responsibility and the license${s.legalAcceptedAt ? ` on ${dateText(s.legalAcceptedAt)}` : ''}.`;
+  updateStatus.textContent = s.update.status;
+  checkUpdatesBtn.disabled = s.update.busy;
+  legalHint.textContent = `You confirmed that adult content is legal where you live and that you are of legal age, your responsibility, and the terms of use${s.legalAcceptedAt ? ` on ${dateText(s.legalAcceptedAt)}` : ''}.`;
   renderLegal(s.legalAcceptedAt);
   dataHint.textContent = s.system.dataFolder;
   encHint.textContent = sec.encrypted
@@ -575,7 +582,7 @@ function render(): void {
   if (s.rooms.length > 0 && all.length === 0) {
     setHtml(mainEl, `<div class="empty"><h2>No cams match</h2><p>${query.trim() ? `Nothing in your list matches “${esc(query.trim())}”.` : 'Nothing to show for this site.'}</p>${query.trim() ? '<button class="secondary" data-action="clearSearch">Clear search</button>' : ''}</div>`);
   } else if (s.rooms.length === 0) {
-    setHtml(mainEl, `<div class="empty"><h2>Add your first cams</h2><p>Paste cam links, or import a text file with one link per line. Everything stays on this Mac. No account needed.</p><button class="primary" data-action="add">Add cams</button></div>`);
+    setHtml(mainEl, emptyListHtml());
   } else if (live.length === 0 && query.trim()) {
     setHtml(mainEl, `<div class="empty"><h2>${noneLiveTitle(statusChecksRunning(s.refresh), true)}</h2><p>${all.length} matching cam${all.length === 1 ? '' : 's'} below.</p><button class="secondary" data-action="clearSearch">Clear search</button></div>`);
   } else if (live.length === 0) {
@@ -716,6 +723,7 @@ document.addEventListener('click', (e) => {
   else if (d.action === 'quickHideChange') startCapture();
   else if (__DEV_TOOLS__ && d.action === 'devLegal') void window.lcc.devResetLegal?.();
   else if (__DEV_TOOLS__ && d.action === 'devRecovery') void showRecovery(true);
+  else if (__DEV_TOOLS__ && d.action === 'devConfirm') { void window.lcc.devSampleConfirm?.((d.kind ?? 'move') as 'move' | 'update' | 'failed' | 'uninstall' | 'progress'); }
   else if (__DEV_TOOLS__ && d.action === 'devNotice') { void window.lcc.devSampleNotice?.(d.kind === 'now_public' ? 'now_public' : 'back_online'); }
   else if (__DEV_TOOLS__ && d.action === 'devSim') { setSettingsOpen(false); void window.lcc.devSimulate?.(d.kind ? (d.kind as SimKind) : null); }
   else if (d.action === 'backupNow') void window.lcc.backUpNow().then((ok) => toast(ok ? 'Backup made' : 'Backup failed', ok ? '' : 'See Settings for the reason.'));
@@ -730,6 +738,7 @@ document.addEventListener('click', (e) => {
   else if (d.action === 'showBackups') void window.lcc.showBackups();
   else if (d.action === 'restore') void restore();
   else if (d.action === 'exportList') void window.lcc.exportRoomList();
+  else if (d.action === 'checkUpdates') void window.lcc.checkForUpdates();
   else if (d.action === 'diagnosticsCopy') void window.lcc.copyDiagnostics().then((ok) => ok && toast('Diagnostics copied', 'Cam names, links and folder paths were left out.'));
   else if (d.action === 'diagnostics') void window.lcc.exportDiagnostics().then((ok) => ok && toast('Diagnostics saved', 'Cam names, links and folder paths were left out.'));
   else if (d.action === 'import') void window.lcc.importRoomList().then((r) => r && showImport(r));
@@ -782,7 +791,7 @@ legalEl.addEventListener('click', (e) => {
   const t = e.target as HTMLElement;
   const act = t.closest<HTMLElement>('[data-legal]')?.dataset.legal;
   if (act === 'quit') void window.lcc.quit();
-  else if (act === 'license') { const l = legalEl.querySelector<HTMLElement>('#legalLicense'); if (l) l.hidden = !l.hidden; }
+  else if (act === 'license') { const l = legalEl.querySelector<HTMLElement>('#legalLicense'); if (l) { l.hidden = !l.hidden; const b = t.closest<HTMLElement>('[data-legal]'); if (b) b.textContent = l.hidden ? 'View terms' : 'Hide terms'; } }
   else if (t.closest('#legalContinue') && legalBoxes().every((b) => b.checked)) {
     (legalEl.querySelector('#legalContinue') as HTMLButtonElement).disabled = true;
     void window.lcc.acceptLegal();
@@ -795,13 +804,13 @@ function renderLegal(acceptedAt: number | null): void {
   root.inert = needed;
   if (!needed) { legalEl.replaceChildren(); return; } // emptied, so the next showing starts with clear boxes
   if (legalEl.firstChild) return; // built once per showing, so the ticked boxes survive refreshes
-  const boxes = [...LEGAL_STATEMENTS, LICENSE_STATEMENT];
+  const boxes = [...LEGAL_STATEMENTS, TERMS_STATEMENT];
   legalEl.innerHTML = `<div class="sheet legal-card" role="dialog" aria-modal="true" aria-labelledby="legalTitle">
     <h2 id="legalTitle">Before you start</h2>
     <p>${esc(LEGAL_INTRO)}</p>
-    ${boxes.map((t, i) => `<label class="check"><input type="checkbox" data-legal-box="${i}"><span>${esc(t)}${i === boxes.length - 1 ? ' <button class="link" data-legal="license" type="button">View license</button>' : ''}</span></label>`).join('')}
+    ${boxes.map((t, i) => `<label class="check"><input type="checkbox" data-legal-box="${i}"><span>${esc(t)}${i === boxes.length - 1 ? ' <button class="link" data-legal="license" type="button">Hide terms</button>' : ''}</span></label>`).join('')}
     ${USES_AFFILIATE_LINKS ? `<p class="muted"><b>Affiliate links.</b> ${esc(AFFILIATE_NOTE)}</p>` : ''}
-    <pre class="license" id="legalLicense" hidden>${esc(LICENSE_TEXT)}</pre>
+    <pre class="license" id="legalLicense">${esc(TERMS_TEXT)}</pre>
     <div class="sheet-actions"><button class="primary" id="legalContinue" disabled>Continue</button><button class="secondary" data-legal="quit" type="button">Quit</button></div>
     <p class="muted legal-foot">Shown once. You can see the date you accepted in Settings.</p>
   </div>`;
@@ -903,6 +912,97 @@ function showTestAlertSheet(): void {
   back.querySelector<HTMLButtonElement>('[data-ta="yes"]')?.focus();
 }
 
+// ---- The app's own confirmation window (src/shared/confirm.ts): one at a time, answered with the button's index.
+const confirmQueue: ConfirmOffer[] = [];
+let confirmOpen = false;
+function showConfirm(offer: ConfirmOffer): void {
+  confirmQueue.push(offer);
+  if (!confirmOpen) nextConfirm();
+}
+function nextConfirm(): void {
+  const offer = confirmQueue.shift();
+  if (!offer) { confirmOpen = false; return; }
+  confirmOpen = true;
+  // Focus goes back to where it was only for a keyboard user: after a mouse click, a programmatic focus() would draw a lasting focus ring.
+  const before = document.activeElement instanceof HTMLElement && document.activeElement.matches(':focus-visible') ? document.activeElement : null;
+  const body = confirmParagraphs(offer.text).map((p) => `<p>${p.map((x) => (x.bold ? `<b>${esc(x.text)}</b>` : esc(x.text))).join('')}</p>`).join('');
+  const buttons = offer.buttons.map((b, i) => `<button class="${b.kind === 'primary' ? 'primary' : 'secondary'}${b.kind === 'danger' ? ' danger' : ''}" data-cf="${i}">${esc(b.label)}</button>`).join('');
+  const back = document.createElement('div');
+  back.className = 'sheet-back cf-back';
+  back.innerHTML = `<div class="sheet cf-card${offer.stacked ? ' cf-stacked' : ''}" role="alertdialog" aria-modal="true" aria-labelledby="cfTitle" aria-describedby="cfText">
+    <div class="cf-icon${offer.badge === 'problem' ? ' cf-problem' : ''}"><img src="${APP_ICON}" alt=""></div>
+    <h2 id="cfTitle">${esc(offer.title)}</h2>
+    <div class="cf-text" id="cfText">${body}</div>
+    <div class="cf-actions">${buttons}</div>
+  </div>`;
+  document.body.append(back);
+  const all = [...back.querySelectorAll<HTMLButtonElement>('[data-cf]')];
+  const answer = (i: number): void => {
+    back.remove();
+    document.removeEventListener('keydown', onKey, true);
+    before?.focus();
+    void window.lcc.answerConfirm(offer.id, i);
+    nextConfirm();
+  };
+  // Return presses the default button (or the focused one), Esc the cancel button if there is one, Tab stays inside the window.
+  const onKey = (e: KeyboardEvent): void => {
+    if (e.key === 'Escape') {
+      e.preventDefault(); e.stopPropagation();
+      if (offer.cancelIndex !== null) answer(offer.cancelIndex);
+    } else if (e.key === 'Enter') {
+      e.preventDefault(); e.stopPropagation();
+      const focused = all.indexOf(document.activeElement as HTMLButtonElement);
+      answer(focused >= 0 ? focused : offer.defaultIndex);
+    } else if (e.key === 'Tab') {
+      e.preventDefault(); e.stopPropagation();
+      const at = all.indexOf(document.activeElement as HTMLButtonElement);
+      all[(at + (e.shiftKey ? all.length - 1 : 1)) % all.length]?.focus();
+    } else if (!(e.metaKey && e.key.toLowerCase() === 'q') && !['Shift', 'Meta', 'Control', 'Alt'].includes(e.key)) {
+      // Nothing else reaches the page underneath (for example Cmd+F, which would open search and take the focus away).
+      e.stopPropagation();
+      if (e.metaKey || e.ctrlKey) e.preventDefault();
+    }
+  };
+  document.addEventListener('keydown', onKey, true);
+  back.addEventListener('click', (e) => {
+    const i = (e.target as HTMLElement).closest<HTMLElement>('[data-cf]')?.dataset.cf;
+    if (i !== undefined) answer(Number(i));
+  });
+  all[offer.defaultIndex]?.focus();
+}
+window.lcc.onConfirm(showConfirm);
+// ---- The progress window (src/shared/progress.ts): drawn again for every change, never dismissed by the person.
+const PROGRESS_MARK: Record<'done' | 'active' | 'todo', string> = { done: '\u2713', active: '\u2022', todo: '' };
+function showProgress(view: ProgressView | null): void {
+  let back = document.getElementById('progressBack');
+  if (!view) { back?.remove(); document.removeEventListener('keydown', blockKeys, true); return; }
+  const states = stepStates(view);
+  const steps = view.steps.map((s, i) => `<li class="pg-${states[i]}"><span class="pg-mark" aria-hidden="true">${PROGRESS_MARK[states[i] ?? 'todo']}</span>${esc(s)}${states[i] === 'active' ? '<span class="sr-only"> (in progress)</span>' : ''}</li>`).join('');
+  const pct = overallPercent(view);
+  const html = `<div class="sheet cf-card" role="dialog" aria-modal="true" aria-labelledby="pgTitle" aria-describedby="pgText" aria-busy="true">
+    <div class="cf-icon"><img src="${APP_ICON}" alt=""></div>
+    <h2 id="pgTitle">${esc(view.title)}</h2>
+    <div class="cf-text" id="pgText"><p>${esc(view.text)}</p></div>
+    <div class="pg-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><i class="pg-fill pg-w${Math.round(pct / 5) * 5}"></i></div>
+    <ol class="pg-steps">${steps}</ol>
+  </div>`;
+  if (!back) {
+    back = document.createElement('div');
+    back.id = 'progressBack';
+    back.className = 'sheet-back cf-back';
+    document.body.append(back);
+    document.addEventListener('keydown', blockKeys, true);
+  }
+  back.innerHTML = html;
+}
+/** While the progress window is open nothing reaches the page underneath (the app is replacing itself). */
+function blockKeys(e: KeyboardEvent): void {
+  if (e.metaKey && e.key.toLowerCase() === 'q') return;
+  if (['Shift', 'Meta', 'Control', 'Alt'].includes(e.key)) return;
+  e.preventDefault(); e.stopPropagation();
+}
+window.lcc.onProgress(showProgress);
+
 function renderNotifCheck(s: Snapshot): void {
   const c = s.notifCheck;
   const when = c.at ? new Date(c.at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '';
@@ -998,7 +1098,7 @@ function showPicture(id: number): void {
 function showLicense(): void {
   const back = document.createElement('div');
   back.className = 'sheet-back';
-  back.innerHTML = `<div class="sheet" role="dialog" aria-modal="true" aria-label="Terms"><h2>Terms</h2><ul class="terms">${[...LEGAL_STATEMENTS, LICENSE_STATEMENT].map((t) => `<li>${esc(t)}</li>`).join('')}</ul><pre class="license">${esc(LICENSE_TEXT)}</pre><div class="sheet-actions"><div class="spacer"></div><button class="secondary" data-close="1">Close</button></div></div>`;
+  back.innerHTML = `<div class="sheet" role="dialog" aria-modal="true" aria-label="Terms"><h2>Terms</h2><ul class="terms">${[...LEGAL_STATEMENTS, TERMS_STATEMENT].map((t) => `<li>${esc(t)}</li>`).join('')}</ul><pre class="license">${esc(TERMS_TEXT)}</pre><div class="sheet-actions"><div class="spacer"></div><button class="secondary" data-close="1">Close</button></div></div>`;
   const close = (): void => { back.remove(); document.removeEventListener('keydown', onKey, true); };
   const onKey = (e: KeyboardEvent): void => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
   back.addEventListener('click', (e) => { if (e.target === back || (e.target as HTMLElement).closest('[data-close]')) close(); });
@@ -1151,7 +1251,7 @@ document.addEventListener('click', (e) => {
   if (act === 'details') { if (openBanners.has(id)) openBanners.delete(id); else openBanners.add(id); render(); }
   else if (act === 'dismiss') void window.lcc.dismissBanner(id);
   else if (act === 'add_key') { setSettingsOpen(true); document.getElementById('devtools')?.scrollIntoView({ block: 'center' }); }
-  else if (act === 'retry' || act === 'copy_diagnostics' || act === 'show_folder' || act === 'choose_folder' || act === 'skip_key') {
+  else if (act === 'retry' || act === 'copy_diagnostics' || act === 'show_folder' || act === 'choose_folder' || act === 'skip_key' || act === 'update' || act === 'whats_new') {
     void window.lcc.bannerAction(id, act).then(() => { if (act === 'copy_diagnostics') toast('Diagnostics copied', 'Cam names, links and folder names are removed.'); });
   }
 });
@@ -1217,10 +1317,12 @@ function showTouchIdLock(): void {
     card.classList.add('ti-waiting');
     const r = await window.lcc.unlockWithTouchId(auto);
     gate.end(Date.now());
+    // Passed: the page is about to reload into the list, so the card stays in its waiting look (no flash of the full card).
+    if (r.ok) { const w = card.querySelector('.ti-wait'); if (w) w.textContent = 'Opening…'; return; }
     card.classList.remove('ti-waiting');
-    if (!r.ok && r.error) say(r.error);
+    if (r.error) say(r.error);
     // The window was not in front when the main side looked (a lock or launch while away): ask at the next chance.
-    if (!r.ok && !r.error && auto) gate.rearm();
+    if (!r.error && auto) gate.rearm();
   };
   const recover = async (): Promise<void> => {
     const r = await window.lcc.unlock(input.value);

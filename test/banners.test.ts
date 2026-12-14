@@ -142,3 +142,19 @@ test('a site key problem raises a banner only when the owner has cams on that si
   const [several] = computeBanners({ ...base, keys: [{ provider: 'livejasmin', status: 'missing', rooms: 3 }] });
   assert.match(several?.details.map((d) => d.value).join(' ') ?? '', /3 cams wait in Provider Not Enabled/);
 });
+
+test('an update banner is informational, sorts after problems and names both versions', () => {
+  const b = computeBanners(input({ update: { version: '1.1.0', current: '1.0.0', canInstall: true }, saveError: 'disk full' }));
+  assert.equal(b.length, 2);
+  assert.equal(b[1]?.id, 'update:1.1.0');
+  assert.equal(b[1]?.severity, 'info');
+  assert.equal(b[1]?.text, 'Version 1.1.0 is available. You have 1.0.0.');
+  assert.deepEqual(b[1]?.actions, ['whats_new', 'update']);
+  assert.equal(computeBanners(input({ update: null })).length, 0);
+});
+
+test('a build that cannot install offers only the release page', () => {
+  const b = computeBanners(input({ update: { version: '1.1.0', current: '1.0.0', canInstall: false } }));
+  assert.deepEqual(b[0]?.actions, ['whats_new']);
+  assert.match(b[0]?.text ?? '', /release page/);
+});

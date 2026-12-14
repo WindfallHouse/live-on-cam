@@ -1,5 +1,7 @@
 // The only bridge between the UI and the main process. Exposes a small, fixed API as window.lcc.
 import { contextBridge, ipcRenderer } from 'electron';
+import type { ConfirmOffer } from '../shared/confirm.ts';
+import type { ProgressView } from '../shared/progress.ts';
 import type { AddLineResult, BackupFolderResult, ImportResult, LccApi, LockState, RestoreResult, Settings, SimKind, Snapshot } from '../shared/types.ts';
 
 const api: LccApi = {
@@ -20,6 +22,7 @@ const api: LccApi = {
   copyDiagnostics: () => ipcRenderer.invoke('diagnostics:copy') as Promise<boolean>,
   dismissBanner: (id) => ipcRenderer.invoke('banner:dismiss', id) as Promise<void>,
   showHiddenBanners: () => ipcRenderer.invoke('banner:showHidden') as Promise<void>,
+  checkForUpdates: () => ipcRenderer.invoke('update:check') as Promise<void>,
   bannerAction: (id, action) => ipcRenderer.invoke('banner:action', id, action) as Promise<void>,
   getLockState: () => ipcRenderer.invoke('startup:state') as Promise<LockState>,
   unlock: (text) => ipcRenderer.invoke('startup:unlock', text) as Promise<{ ok: true } | { ok: false; error: string }>,
@@ -41,6 +44,7 @@ const api: LccApi = {
   ...(__DEV_TOOLS__ ? {
     devSimulate: (kind: SimKind | null) => ipcRenderer.invoke('dev:simulate', kind) as Promise<void>,
     devResetLegal: () => ipcRenderer.invoke('dev:resetLegal') as Promise<void>,
+    devSampleConfirm: (which: 'move' | 'update' | 'failed' | 'uninstall' | 'progress') => ipcRenderer.invoke('dev:sampleConfirm', which) as Promise<void>,
     devSampleNotice: (kind: 'back_online' | 'now_public') => ipcRenderer.invoke('dev:sampleNotice', kind) as Promise<void>,
   } : {}),
   getRecoveryKey: () => ipcRenderer.invoke('security:recoveryKey') as ReturnType<LccApi['getRecoveryKey']>,
@@ -68,6 +72,17 @@ const api: LccApi = {
     const listener = () => cb();
     ipcRenderer.on('open-settings', listener);
     return () => ipcRenderer.removeListener('open-settings', listener);
+  },
+  answerConfirm: (id, index) => ipcRenderer.invoke('confirm:answer', id, index) as Promise<void>,
+  onConfirm: (cb) => {
+    const listener = (_e: unknown, offer: ConfirmOffer): void => cb(offer);
+    ipcRenderer.on('confirm:ask', listener);
+    return () => ipcRenderer.removeListener('confirm:ask', listener);
+  },
+  onProgress: (cb) => {
+    const listener = (_e: unknown, view: ProgressView | null): void => cb(view);
+    ipcRenderer.on('progress:show', listener);
+    return () => ipcRenderer.removeListener('progress:show', listener);
   },
   onAskTouchId: (cb) => {
     const listener = () => cb();

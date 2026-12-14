@@ -53,6 +53,13 @@ img { display: block; }
 }
 .primary:disabled { opacity: .45; box-shadow: none; }
 .secondary { height: 30px; padding: 0 14px; border-radius: 8px; background: rgba(255, 255, 255, .1); font-size: 13px; font-weight: 600; }
+/* Button feedback (owner, 2026-12-13): a light hover, a pressed look on click; none while disabled. */
+.primary, .secondary { transition: filter .12s ease, background-color .12s ease, transform .06s ease; }
+.primary:not(:disabled):hover { filter: brightness(1.14); }
+.primary:not(:disabled):active { filter: brightness(.9); transform: translateY(1px); }
+.secondary:not(:disabled):hover { background: rgba(255, 255, 255, .17); }
+.secondary:not(:disabled):active { background: rgba(255, 255, 255, .07); transform: translateY(1px); }
+@media (prefers-reduced-motion: reduce) { .primary, .secondary { transition: none; } }
 
 .content { max-width: 1600px; margin: 0 auto; padding: 0 28px 40px; }
 .filters { display: flex; align-items: center; gap: 8px; padding: 16px 28px 14px; max-width: 1600px; margin: 0 auto; }
@@ -93,6 +100,8 @@ img { display: block; }
 .empty p { margin: 0 0 16px; color: var(--muted); font-size: 13px; }
 .empty p:last-child { margin-bottom: 0; }
 .empty .primary { display: inline-flex; }
+.empty-restore { margin-top: 18px; font-size: 12.5px; color: var(--muted); }
+.empty-restore .link { background: none; border: 0; padding: 0; cursor: pointer; font: inherit; font-weight: 600; }
 
 /* Panels */
 .panels { margin-top: 30px; display: flex; flex-direction: column; gap: 12px; }
@@ -253,6 +262,8 @@ ul.terms { margin: 0 0 10px 18px; padding: 0; font-size: 13px; }
 .banners:not(:empty) { padding: 12px 28px 0; }
 .banners.inline { display: none; }
 .banner { border-radius: 12px; border: 1px solid rgba(255, 179, 64, .38); background: rgba(255, 179, 64, .11); }
+.banner.info { border-color: rgba(120, 170, 255, .4); background: rgba(120, 170, 255, .11); }
+.banner.info .b-ico { color: #8ab4ff; }
 .banner.error { border-color: rgba(255, 92, 92, .45); background: rgba(255, 92, 92, .12); }
 .b-main { display: flex; align-items: center; gap: 10px; padding: 9px 10px 9px 12px; }
 .b-ico { color: var(--warn); display: flex; flex-shrink: 0; }
@@ -295,6 +306,21 @@ body.blur-away > * { filter: blur(26px); pointer-events: none; transition: filte
 /* The mute choices sit apart, wrapping on a narrow window. */
 .seg { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 
+/* The app's own confirmation window (src/shared/confirm.ts; mockup: Lifecycle board): centred, app icon on top, equal buttons. */
+.sheet-back.cf-back { z-index: 100; } /* above the first-run screen and the lock card, which a question can arrive over */
+.sheet.cf-card { width: min(380px, calc(100vw - 40px)); padding: 24px 24px 20px; text-align: center; }
+.cf-icon { position: relative; width: 56px; height: 56px; margin: 0 auto 14px; }
+.cf-icon img { width: 56px; height: 56px; display: block; }
+.cf-icon.cf-problem::after { content: '!'; position: absolute; right: -6px; bottom: -6px; width: 26px; height: 26px; border-radius: 50%; background: #ff453a; border: 2px solid #2a2a30; color: #fff; font-size: 15px; font-weight: 800; display: flex; align-items: center; justify-content: center; }
+.cf-card h2 { margin: 0 0 8px; font-size: 15px; font-weight: 700; }
+.cf-text p { margin: 0 0 12px; font-size: 13px; line-height: 1.5; color: #c4c4ca; }
+.cf-text { margin-bottom: 8px; }
+.cf-actions { display: flex; gap: 10px; margin-top: 8px; }
+.cf-actions button { flex: 1; height: 34px; justify-content: center; padding: 0 12px; font-size: 13px; font-weight: 600; }
+.cf-stacked .cf-actions { flex-direction: column; gap: 8px; }
+.cf-stacked .cf-actions button { flex: none; width: 100%; }
+.cf-actions .danger { color: #ff6961; }
+
 /* The test-alert question: a narrower sheet with larger, centred answers. */
 .sheet.ta-card { width: min(340px, calc(100vw - 40px)); }
 .ta-card .sheet-actions { justify-content: center; gap: 12px; margin-top: 20px; }
@@ -327,3 +353,15 @@ body.blur-thumbs .row:hover .avatar.avpic img, body.blur-thumbs .avatar.avpic:fo
 .pic-big { display: flex; flex-direction: column; align-items: center; gap: 10px; }
 .pic-big img { width: min(320px, 70vw); height: min(320px, 70vw); object-fit: cover; border-radius: 18px; box-shadow: 0 10px 40px rgba(0, 0, 0, .5); }
 .pic-name { font-size: 14px; font-weight: 600; color: #fff; }
+
+/* The progress window (update in progress). The bar width is a class per 5 percent because the page allows no inline styles. */
+.pg-bar { height: 6px; border-radius: 3px; background: rgba(255, 255, 255, .12); overflow: hidden; margin: 6px 0 14px; }
+.pg-fill { display: block; height: 100%; background: var(--accent, #8b7cf6); border-radius: 3px; transition: width .25s ease; }
+.pg-w0{width:0%}.pg-w5{width:5%}.pg-w10{width:10%}.pg-w15{width:15%}.pg-w20{width:20%}.pg-w25{width:25%}.pg-w30{width:30%}.pg-w35{width:35%}.pg-w40{width:40%}.pg-w45{width:45%}.pg-w50{width:50%}.pg-w55{width:55%}.pg-w60{width:60%}.pg-w65{width:65%}.pg-w70{width:70%}.pg-w75{width:75%}.pg-w80{width:80%}.pg-w85{width:85%}.pg-w90{width:90%}.pg-w95{width:95%}.pg-w100{width:100%}
+.pg-steps { list-style: none; margin: 0; padding: 0; text-align: left; font-size: 13px; }
+.pg-steps li { display: flex; align-items: center; gap: 10px; padding: 5px 4px; color: #8e8e96; }
+.pg-steps li.pg-active { color: #f2f2f5; font-weight: 600; }
+.pg-steps li.pg-done { color: #c4c4ca; }
+.pg-mark { width: 16px; text-align: center; }
+.pg-done .pg-mark { color: #32d74b; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

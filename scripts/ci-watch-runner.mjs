@@ -1,0 +1,298 @@
+// Watches the Mac jobs of a Release run (the watch job in .github/workflows/release.yml, on Ubuntu).
+//   node scripts/ci-watch-runner.mjs
+// Writes how long each Mac job waited for a runner into the run summary. If a Mac job is still waiting for a runner after
+// STALL_MS, it starts a new run of the same workflow on the same ref with the next Mac image, then cancels this run.
+// Runs come in rounds of ROUND_SIZE (one per image). For a release run, a round that gets no Mac is followed by round B
+// 30 minutes later and round C 2 hours after that (skipped in the quiet hours, when a scheduled round comes anyway); the
+// scheduled rounds are scripts/ci-release-retry.mjs. Nothing starts more than 24 hours after the first run for the tag.
+// GitHub cancels a Mac job that gets no runner after about 15 minutes; in our runs every job that got one got it within 5 seconds
+// (docs/SPEC.md, 2026-12-15), so waiting longer than a few minutes only loses time.
+// Reads only from the environment: GITHUB_TOKEN, GITHUB_REPOSITORY, GITHUB_RUN_ID, GITHUB_RUN_ATTEMPT, GITHUB_REF, GITHUB_API_URL,
+// GITHUB_STEP_SUMMARY, RUNNER_IMAGE, TRY (run 1 to 3 in this round), ROUND (A, B, C or fixed), RELEASE ("true" for a tag run).
+// Node built-ins only: this job holds a token that may cancel and start runs, so nothing from npm runs here.
+import { appendFileSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
+
+/** Mac images in the order a stalled run moves through them. macos-26 is the same pool as macos-latest, so it is not a step. */
+export const ROTATION = ['macos-latest', 'macos-15', 'xcode-27'];
+/** Every image the workflow allows (scripts/ci-check-runner.sh has the same list). */
+export const ALLOWED = ['macos-latest', 'macos-26', 'xcode-27', 'macos-15'];
+/** Runs in one round: one per image. */
+export const ROUND_SIZE = ROTATION.length;
+export const ROUNDS = ['A', 'B', 'C', 'fixed'];
+/** Minutes to wait before round B and before round C (owner, 2026-12-15). */
+export const PAUSE_B = 30;
+export const PAUSE_C = 120;
+/** Scheduled rounds, UTC (release-retry.yml runs at these times; 13 past, because GitHub delays scheduled runs on the hour). */
+export const FIXED_UTC = ['03:13', '05:13', '07:13', '09:13', '11:13'];
+/** Round C is skipped when it would start in [QUIET_FROM, QUIET_TO) minutes past midnight UTC: a scheduled round comes anyway. */
+export const QUIET_FROM = 2 * 60;
+export const QUIET_TO = 11 * 60 + 13;
+/** Nothing starts later than this after the first run for the tag. */
+export const CHAIN_MS = 24 * 60 * 60 * 1000;
+export const STALL_MS = 3 * 60 * 1000;
+export const POLL_MS = 15 * 1000;
+/** The watch gives up watching (and changes nothing) after this long; the job's own timeout is a little longer. */
+export const WATCH_MS = 40 * 60 * 1000;
+export const MAC_JOBS = ['build', 'sign'];
+
+/** The image after `image` in ROTATION. */
+export function nextImage(image) {
+  const i = image === 'macos-26' ? 0 : ROTATION.indexOf(image);
+  if (i < 0) throw new Error(`Unknown runner image: ${image}`);
+  return ROTATION[(i + 1) % ROTATION.length];
+}
+
+/** Checks the environment and returns the settings, or throws with a plain message. */
+export function readSettings(env) {
+  const need = (k) => {
+    const v = env[k];
+    if (typeof v !== 'string' || v === '') throw new Error(`${k} is not set.`);
+    return v;
+  };
+  const repo = need('GITHUB_REPOSITORY');
+  if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) throw new Error(`GITHUB_REPOSITORY looks wrong: ${repo}`);
+  const runId = need('GITHUB_RUN_ID');
+  const attempt = need('GITHUB_RUN_ATTEMPT');
+  if (!/^\d+$/.test(runId) || !/^\d+$/.test(attempt)) throw new Error('GITHUB_RUN_ID and GITHUB_RUN_ATTEMPT must be numbers.');
+  const ref = need('GITHUB_REF');
+  if (!/^refs\/(heads|tags)\/[\w./-]+$/.test(ref)) throw new Error(`GITHUB_REF looks wrong: ${ref}`);
+  const image = need('RUNNER_IMAGE');
+  if (!ALLOWED.includes(image)) throw new Error(`RUNNER_IMAGE is not an allowed image: ${image}`);
+  const tryText = env.TRY || '1';
+  if (!/^[1-3]$/.test(tryText)) throw new Error(`TRY must be 1, 2 or 3, not: ${tryText}`);
+  const round = env.ROUND || 'A';
+  if (!ROUNDS.includes(round)) throw new Error(`ROUND must be one of ${ROUNDS.join(', ')}, not: ${round}`);
+  const release = env.RELEASE === 'true';
+  if (release && !ref.startsWith('refs/tags/v')) throw new Error('RELEASE is true but the ref is not a v* tag.');
+  return {
+    token: need('GITHUB_TOKEN'),
+    api: (env.GITHUB_API_URL || 'https://api.github.com').replace(/\/+$/, ''),
+    repo, runId, attempt, ref, image, release, round,
+    tryNumber: Number(tryText),
+  };
+}
+
+/** Minutes past midnight UTC. */
+function utcMinutes(ms) {
+  const d = new Date(ms);
+  return d.getUTCHours() * 60 + d.getUTCMinutes();
+}
+
+/** "HH:MM UTC". */
+export function utcClock(ms) {
+  return `${new Date(ms).toISOString().slice(11, 16)} UTC`;
+}
+
+/** The first scheduled round after `now` that is still within 24 hours of `chainStart`, or null. */
+export function nextFixed(now, chainStart) {
+  for (let day = 0; day < 2; day += 1) {
+    for (const hm of FIXED_UTC) {
+      const [h, m] = hm.split(':').map(Number);
+      const d = new Date(now);
+      const t = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + day, h, m);
+      if (t > now) return t < chainStart + CHAIN_MS ? t : null;
+    }
+  }
+  return null;
+}
+
+/**
+ * What follows a round that got no Mac. Only a release run gets more rounds; a test build stops after one.
+ * Returns { round, pause } for the next round started by the watch, or { stop } with a sentence for the summary.
+ */
+export function afterRound({ round, release, now, chainStart }) {
+  const fixed = nextFixed(now, chainStart);
+  const later = fixed ? `The next scheduled round is at ${utcClock(fixed)}.` : 'No more rounds: the 24 hours since the first run are up.';
+  if (!release) return { stop: 'A test build gets one round only.' };
+  if (round === 'A') {
+    const t = now + PAUSE_B * 60_000;
+    if (t < chainStart + CHAIN_MS) return { round: 'B', pause: PAUSE_B };
+    return { stop: later };
+  }
+  if (round === 'B') {
+    const t = now + PAUSE_C * 60_000;
+    const quiet = utcMinutes(t) >= QUIET_FROM && utcMinutes(t) < QUIET_TO;
+    if (!quiet && t < chainStart + CHAIN_MS) return { round: 'C', pause: PAUSE_C };
+    return { stop: `Round C would start at ${utcClock(t)}, ${quiet ? 'in the hours of the scheduled rounds' : 'after the 24 hours'}, so it is skipped. ${later}` };
+  }
+  return { stop: later };
+}
+
+/** Seconds as "4 s" or "3 min 10 s". */
+export function duration(ms) {
+  const s = Math.max(0, Math.round(ms / 1000));
+  return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`;
+}
+
+/**
+ * One look at the jobs. `queuedSince` remembers when each Mac job was first seen waiting for a runner (a job waiting for an
+ * approval has status "waiting" and is not counted). Returns what to do next.
+ */
+export function judge(jobs, queuedSince, now) {
+  const mac = jobs.filter((j) => MAC_JOBS.includes(j.name));
+  for (const j of mac) {
+    if (j.status === 'queued') {
+      if (!queuedSince.has(j.name)) queuedSince.set(j.name, now);
+      if (now - queuedSince.get(j.name) >= STALL_MS) return { action: 'restart', job: j.name };
+    } else {
+      queuedSince.delete(j.name);
+    }
+  }
+  // GitHub lists the sign job only once build has finished. Done when build failed or was cancelled, or when build succeeded
+  // and the sign job has finished (a test build lists it as skipped).
+  const build = mac.find((j) => j.name === 'build');
+  const sign = mac.find((j) => j.name === 'sign');
+  if (build?.status === 'completed' && (build.conclusion !== 'success' || sign?.status === 'completed')) return { action: 'done' };
+  const open = mac.filter((j) => j.status !== 'completed');
+  if (open.length > 0 && open.every((j) => j.status === 'waiting')) return { action: 'approval' };
+  return { action: 'wait' };
+}
+
+/** One line per Mac job for the summary: how long it waited for a runner. */
+export function waitLines(jobs) {
+  return jobs.filter((j) => MAC_JOBS.includes(j.name)).map((j) => {
+    if (j.conclusion === 'skipped') return `- ${j.name}: skipped`;
+    if (!j.runner_name) return `- ${j.name}: no runner yet (${j.status})`;
+    const waited = Date.parse(j.started_at) - Date.parse(j.created_at);
+    // The sign job is created before it waits for an approval (Required reviewers), so its time can include that wait.
+    const note = j.name === 'sign' ? ' (includes any wait for approval)' : '';
+    return `- ${j.name}: got runner ${j.runner_name} after ${Number.isFinite(waited) ? duration(waited) : 'an unknown time'}${note}`;
+  });
+}
+
+/** An answer that will not get better by asking again (anything 4xx except 429 Too Many Requests). */
+export function permanent(status) {
+  return status >= 400 && status < 500 && status !== 429;
+}
+
+export async function call(deps, s, method, path, body) {
+  const res = await deps.fetch(`${s.api}${path}`, {
+    method,
+    headers: {
+      authorization: `Bearer ${s.token}`,
+      accept: 'application/vnd.github+json',
+      'x-github-api-version': '2022-11-28',
+      ...(body ? { 'content-type': 'application/json' } : {}),
+    },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  });
+  if (!res.ok) throw Object.assign(new Error(`${method} ${path} answered ${res.status}`), { status: res.status });
+  return res.status === 204 || res.status === 202 ? null : res.json();
+}
+
+/**
+ * When the first Release run for this tag (or branch) was created: the start of the 24 hours. One page of 100 runs is enough:
+ * a chain is at most 8 rounds x 3 runs, plus any runs started by hand.
+ */
+export async function chainStartOf(deps, s) {
+  const name = s.ref.replace(/^refs\/(heads|tags)\//, '');
+  const runs = (await call(deps, s, 'GET', `/repos/${s.repo}/actions/workflows/release.yml/runs?branch=${encodeURIComponent(name)}&per_page=100`)).workflow_runs ?? [];
+  const times = runs.filter((r) => r.head_branch === name).map((r) => Date.parse(r.created_at)).filter(Number.isFinite);
+  if (times.length === 0) throw new Error('no Release runs found for this ref');
+  return Math.min(...times);
+}
+
+/** Runs the watch. Returns the exit code. `deps` = { fetch, sleep, now, log, summary, env }. */
+export async function watch(deps) {
+  let s;
+  if (typeof deps.fetch !== 'function') {
+    deps.log('Watch not started: this Node has no fetch (needs Node 18 or later).');
+    return 1;
+  }
+  try {
+    s = readSettings(deps.env);
+  } catch (e) {
+    deps.log(`Watch not started: ${e.message}`);
+    return 1;
+  }
+  const jobsPath = `/repos/${s.repo}/actions/runs/${s.runId}/attempts/${s.attempt}/jobs?per_page=100`;
+  const kind = s.release ? 'release run' : 'test build';
+  deps.summary(`### Mac runner watch\nRound ${s.round}, run ${s.tryNumber} of ${ROUND_SIZE} (${kind}), image ${s.image}.`);
+  const queuedSince = new Map();
+  const start = deps.now();
+  let last = [];
+  while (deps.now() - start < WATCH_MS) {
+    let jobs;
+    try {
+      jobs = (await call(deps, s, 'GET', jobsPath)).jobs ?? [];
+    } catch (e) {
+      if (permanent(e.status)) {
+        deps.summary(`Could not read this run's jobs (${e.message}); the watch stops and changes nothing.`);
+        return 1;
+      }
+      deps.log(`Could not read the jobs (${e.message}); trying again.`);
+      await deps.sleep(POLL_MS);
+      continue;
+    }
+    last = jobs;
+    const verdict = judge(jobs, queuedSince, deps.now());
+    if (verdict.action === 'done') {
+      deps.summary(waitLines(jobs).join('\n'));
+      return 0;
+    }
+    if (verdict.action === 'approval') {
+      deps.summary(`${waitLines(jobs).join('\n')}\nThe sign job is waiting for approval; the watch stops here.`);
+      return 0;
+    }
+    if (verdict.action === 'restart') {
+      const stalled = `${verdict.job} got no runner on ${s.image} in ${duration(STALL_MS)}.`;
+      let inputs;
+      if (s.tryNumber < ROUND_SIZE) {
+        inputs = { runner: nextImage(s.image), round: s.round, try: String(s.tryNumber + 1), pause: '0' };
+      } else {
+        let plan;
+        try {
+          plan = afterRound({ round: s.round, release: s.release, now: deps.now(), chainStart: s.release ? await chainStartOf(deps, s) : deps.now() });
+        } catch (e) {
+          plan = { stop: `Could not read this tag's runs (${e.message}), so no new round is started.` };
+        }
+        if ('stop' in plan) {
+          deps.summary(`${stalled}\nRound ${s.round} got no Mac. ${plan.stop}`);
+          await call(deps, s, 'POST', `/repos/${s.repo}/actions/runs/${s.runId}/cancel`).catch((e) => deps.log(`Cancel failed: ${e.message}`));
+          return 1;
+        }
+        inputs = { runner: ROTATION[0], round: plan.round, try: '1', pause: String(plan.pause) };
+      }
+      const next = `round ${inputs.round}, run ${inputs.try} on ${inputs.runner}${inputs.pause !== '0' ? `, after a ${inputs.pause}-minute pause` : ''}`;
+      try {
+        // Start the new run first: if that fails, this run is left alone and GitHub's own 15-minute limit still applies.
+        await call(deps, s, 'POST', `/repos/${s.repo}/actions/workflows/release.yml/dispatches`, {
+          // The API takes a branch or tag name, not the full ref.
+          ref: s.ref.replace(/^refs\/(heads|tags)\//, ''),
+          inputs: { ...inputs, release: s.release ? 'true' : 'false' },
+        });
+      } catch (e) {
+        deps.summary(`${stalled}\nCould not start a new run (${e.message}). Start one by hand from the Actions tab.`);
+        return 1;
+      }
+      try {
+        await call(deps, s, 'POST', `/repos/${s.repo}/actions/runs/${s.runId}/cancel`);
+      } catch (e) {
+        deps.summary(`${stalled}\nStarted ${next}, but could not cancel this run (${e.message}). Two runs are now live: cancel this one by hand.`);
+        return 1;
+      }
+      deps.summary(`${stalled}\nStarted ${next}, and cancelled this one.`);
+      return 0;
+    }
+    await deps.sleep(POLL_MS);
+  }
+  deps.summary(`${waitLines(last).join('\n')}\nStopped watching after ${duration(WATCH_MS)}.`);
+  return 0;
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const file = process.env.GITHUB_STEP_SUMMARY;
+  const code = await watch({
+    fetch: globalThis.fetch,
+    sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+    now: () => Date.now(),
+    log: (t) => console.log(t),
+    summary: (t) => {
+      console.log(t);
+      if (file) appendFileSync(file, `${t}\n`);
+    },
+    env: process.env,
+  });
+  process.exitCode = code;
+}

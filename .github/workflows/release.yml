@@ -2,7 +2,8 @@
 # (a plain hand run builds and checks everything but publishes nothing).
 # Never runs on pull requests, so code from a fork never runs next to the signing certificate.
 # A "tag run" is a pushed v* tag, or a hand run that is BOTH started on a v* tag ("Use workflow from" = the tag) AND has the
-# "Sign and make a draft release" box ticked (inputs.release). Anything else is a plain hand run: signed ad hoc, no release.
+# "Sign and make a draft release" box ticked (inputs.release; compared as text, so a run started through the API with the
+# string "true" counts the same as a ticked box). Anything else is a plain hand run: signed ad hoc, no release.
 # The second way in lets the owner pick the Mac image per run when the default one has no free runner
 # (docs/audit-2026-12-12-release.md, finding 3, changed on purpose on 2026-12-15: opt-in box, same gates as a pushed tag).
 # The certificate is used only in the sign job, on a fresh Mac that never installs or runs anything from npm. The build job,
@@ -26,6 +27,27 @@ on:
         description: 'Sign and make a draft release. Only when "Use workflow from" is a v* tag; leave off for a plain test build'
         type: boolean
         default: false
+      try:
+        description: 'Run 1 to 3 in a round of automatic restarts (set by the watch and the schedule; leave at 1)'
+        type: string
+        default: '1'
+      round:
+        description: 'Retry round (set by the watch and the schedule; leave at A)'
+        type: choice
+        default: A
+        options:
+          - A
+          - B
+          - C
+          - fixed
+      pause:
+        description: 'Minutes to wait before this run starts (set by the watch for rounds B and C; leave at 0)'
+        type: choice
+        default: '0'
+        options:
+          - '0'
+          - '30'
+          - '120'
 permissions: {}
 # bash with pipefail, so a failing command in a pipe fails its step.
 defaults:
@@ -45,10 +67,17 @@ jobs:
           # Full history, so a tag run can check that the tagged commit is on the default branch.
           fetch-depth: 0
       - name: A release by hand needs a version tag
-        if: github.event_name == 'workflow_dispatch' && inputs.release == true && !startsWith(github.ref, 'refs/tags/v')
+        if: github.event_name == 'workflow_dispatch' && format('{0}', inputs.release) == 'true' && !startsWith(github.ref, 'refs/tags/v')
         run: |
           echo "Sign and make a draft release is ticked, but 'Use workflow from' is not a v* tag. Pick the tag, or untick the box." >&2
           exit 1
+      # Rounds B and C (started by the watch) wait here first, on this small Ubuntu machine, before anything asks for a Mac.
+      - name: Wait before this round
+        if: inputs.pause == '30' || inputs.pause == '120'
+        env:
+          PAUSE: ${{ inputs.pause }}
+        run: |
+          case "$PAUSE" in 30|120) sleep $(( PAUSE * 60 )) ;; *) exit 1 ;; esac
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
@@ -56,15 +85,15 @@ jobs:
       # No install scripts: only esbuild has one, and its binary comes from a normal optional package.
       - run: npm ci --ignore-scripts
       - name: The tagged commit is on the default branch
-        if: (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.release == true)) && startsWith(github.ref, 'refs/tags/v')
+        if: (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && format('{0}', inputs.release) == 'true')) && startsWith(github.ref, 'refs/tags/v')
         env:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: git merge-base --is-ancestor "$GITHUB_SHA" "origin/$DEFAULT_BRANCH"
       - name: The tag matches the version
-        if: (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.release == true)) && startsWith(github.ref, 'refs/tags/v')
+        if: (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && format('{0}', inputs.release) == 'true')) && startsWith(github.ref, 'refs/tags/v')
         run: node scripts/release-tools.mjs check-tag "$GITHUB_REF_NAME"
       - name: The changelog has notes for this version
-        if: (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.release == true)) && startsWith(github.ref, 'refs/tags/v')
+        if: (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && format('{0}', inputs.release) == 'true')) && startsWith(github.ref, 'refs/tags/v')
         run: node scripts/release-tools.mjs notes "${GITHUB_REF_NAME#v}" > /dev/null
       - run: npm run typecheck
       - run: npm test
@@ -113,12 +142,12 @@ jobs:
       # Tag run: hand the unsigned app to the sign job. ditto keeps the symbolic links and permissions inside the app, which
       # an artifact upload on its own would lose.
       - name: Pack the unsigned app for the sign job
-        if: (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.release == true)) && startsWith(github.ref, 'refs/tags/v')
+        if: (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && format('{0}', inputs.release) == 'true')) && startsWith(github.ref, 'refs/tags/v')
         env:
           APP: ${{ steps.package.outputs.app }}
         run: ditto -c -k --keepParent "$APP" unsigned-app.zip
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.release == true)) && startsWith(github.ref, 'refs/tags/v')
+        if: (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && format('{0}', inputs.release) == 'true')) && startsWith(github.ref, 'refs/tags/v')
         with:
           name: unsigned-app
           path: unsigned-app.zip
@@ -128,27 +157,56 @@ jobs:
       # Hand run: sign ad hoc (no certificate exists in this job) and make the release files here.
       - name: Sign ad hoc
         id: sign
-        if: ${{ !((github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.release == true)) && startsWith(github.ref, 'refs/tags/v')) }}
+        if: ${{ !((github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && format('{0}', inputs.release) == 'true')) && startsWith(github.ref, 'refs/tags/v')) }}
         env:
           APP: ${{ steps.package.outputs.app }}
         run: bash scripts/ci-sign.sh "$APP"
       - name: Disk image, checks and checksums
-        if: ${{ !((github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.release == true)) && startsWith(github.ref, 'refs/tags/v')) }}
+        if: ${{ !((github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && format('{0}', inputs.release) == 'true')) && startsWith(github.ref, 'refs/tags/v')) }}
         env:
           APP: ${{ steps.package.outputs.app }}
           SIGNED: ${{ steps.sign.outputs.signed }}
         run: bash scripts/ci-release-files.sh "$APP" hand
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ !((github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.release == true)) && startsWith(github.ref, 'refs/tags/v')) }}
+        if: ${{ !((github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && format('{0}', inputs.release) == 'true')) && startsWith(github.ref, 'refs/tags/v')) }}
         with:
           name: release-files
           path: release/
           if-no-files-found: error
 
+
+  watch:
+    # Watches the Mac jobs of this run on a small Ubuntu machine (scripts/ci-watch-runner.mjs). Writes how long each one waited
+    # for a runner into the run summary. If one waits more than 3 minutes, it starts a new run of this workflow on the same ref
+    # with the next Mac image (macos-latest, macos-15, xcode-27) and the same kind (release run or test build), then cancels this
+    # run. Runs come in rounds of 3; a release gets round B 30 minutes later and round C 2 hours after that, then the scheduled
+    # rounds of release-retry.yml, never more than 24 hours after the first run. GitHub's Mac capacity is short (2026-12): a
+    # job that gets a runner gets it within seconds.
+    # The only job that may cancel and start runs (actions: write). No environment, no secrets, nothing from npm.
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: write
+    env:
+      GITHUB_TOKEN: ${{ github.token }}
+      RUNNER_IMAGE: ${{ inputs.runner || vars.MAC_RUNNER || 'macos-latest' }}
+      TRY: ${{ inputs.try || '1' }}
+      ROUND: ${{ inputs.round || 'A' }}
+      RELEASE: ${{ (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && format('{0}', inputs.release) == 'true')) && startsWith(github.ref, 'refs/tags/v') }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # No setup-node: the runner's own Node (18 or later, checked by the script) is enough, and the only action in this job is checkout.
+      - name: Watch the Mac jobs
+        run: node scripts/ci-watch-runner.mjs
+
   sign:
     # Only for a tag run (see the top). A fresh Mac that runs no npm package: only macOS tools, our own scripts (Node built-ins
     # only) and the hash-pinned disk image packages. The only job that names the environment, so the certificate lives here.
-    if: (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.release == true)) && startsWith(github.ref, 'refs/tags/v')
+    if: (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && format('{0}', inputs.release) == 'true')) && startsWith(github.ref, 'refs/tags/v')
     needs: build
     runs-on: ${{ inputs.runner || vars.MAC_RUNNER || 'macos-latest' }}
     # Waits for the owner's approval in GitHub when the environment has a required reviewer.
@@ -201,7 +259,7 @@ jobs:
 
   release:
     # Only for a tag run (see the top). A plain hand run stops after the build.
-    if: (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.release == true)) && startsWith(github.ref, 'refs/tags/v')
+    if: (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && format('{0}', inputs.release) == 'true')) && startsWith(github.ref, 'refs/tags/v')
     needs: sign
     runs-on: ubuntu-latest
     permissions:

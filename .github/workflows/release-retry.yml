@@ -1,0 +1,30 @@
+# Scheduled rounds for a release whose Mac jobs got no GitHub runner (owner, 2026-12-15).
+# At each time below it runs scripts/ci-release-retry.mjs, which starts one round of Release runs on the current version's
+# tag only if a pushed tag started the chain, nothing has succeeded, nothing is still going, the newest run stopped for lack
+# of a Mac, and the first run is less than 24 hours old. Otherwise it does nothing.
+# Times are UTC, 13 minutes past the hour because GitHub delays scheduled runs on the hour; they must match FIXED_UTC in
+# scripts/ci-watch-runner.mjs. A scheduled workflow runs from the default branch.
+name: Release retry
+on:
+  schedule:
+    - cron: '13 3,5,7,9,11 * * *'
+permissions: {}
+defaults:
+  run:
+    shell: bash
+jobs:
+  retry:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # May start runs (actions: write). No environment, no secrets, nothing from npm, no setup-node: checkout is the only action.
+    permissions:
+      contents: read
+      actions: write
+    env:
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Start a round if the release is still waiting for a Mac
+        run: node scripts/ci-release-retry.mjs

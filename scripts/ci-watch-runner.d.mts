@@ -23,6 +23,7 @@ export declare function chainStartOf(deps: Pick<Deps, 'fetch'>, s: Settings): Pr
 export declare const STALL_MS: number;
 export declare const POLL_MS: number;
 export declare const WATCH_MS: number;
+export declare const APPROVAL_MS: number;
 export declare const MAC_JOBS: string[];
 export declare const BUILD_JOB: string;
 export declare function nextImage(image: string): string;

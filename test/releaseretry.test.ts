@@ -80,7 +80,7 @@ test('a scheduled round starts a release run on the tag: macos-latest, round fix
   const posts = f.calls.filter((c) => c.method === 'POST');
   assert.equal(posts.length, 1);
   assert.equal(posts[0]!.url, 'https://api.example.test/repos/example/app/actions/workflows/release.yml/dispatches');
-  assert.deepEqual(posts[0]!.body, { ref: 'v1.0.0', inputs: { runner: 'macos-latest', release: 'true', round: 'fixed', try: '1', pause: '0', stall: '5' } });
+  assert.deepEqual(posts[0]!.body, { ref: 'v1.0.0', inputs: { runner: 'macos-latest', release: 'true', round: 'fixed', try: '1', pause: '0', stall: '3' } }); // the fake clock is 03:00, the first half of the hour
 });
 
 test('no tag, or runs for another branch only: nothing is started', async () => {
@@ -114,9 +114,9 @@ test('a failed request writes one summary line and exits 1, starting nothing', a
   assert.match(f.summary.join('\n'), /stopped, because a request to GitHub failed \(GET .* answered 502\)\. Nothing was started\./);
 });
 
-test('hourly scheduled rounds alternate the queue cutoff: 3 minutes in even UTC hours, 5 in odd ones; a late start keeps its hour', () => {
+test('half-hourly scheduled rounds alternate the queue cutoff: 3 minutes at 13 past, 5 at 43 past; a late start keeps its half', () => {
   const at = (h: number, m: number) => scheduledStall(Date.UTC(2026, 11, 16, h, m));
-  assert.deepEqual([at(0, 13), at(1, 13), at(2, 13), at(3, 13), at(22, 13), at(23, 13)], ['3', '5', '3', '5', '3', '5']);
-  assert.equal(at(3, 50), '5');
-  assert.equal(at(4, 59), '3');
+  assert.deepEqual([at(0, 13), at(0, 43), at(1, 13), at(1, 43), at(22, 13), at(23, 43)], ['3', '5', '3', '5', '3', '5']);
+  assert.equal(at(3, 29), '3'); // 13 past, delayed by up to 16 minutes
+  assert.equal(at(3, 59), '5'); // 43 past, delayed by up to 16 minutes
 });

@@ -1,9 +1,10 @@
 // Watches the Mac job of a Release run, sign or sign-adhoc (the watch job in .github/workflows/release.yml, on Ubuntu).
 //   node scripts/ci-watch-runner.mjs
-// Writes how long the Mac job waited for a runner into the run summary. If it is still waiting for a runner after
+// Writes how long the Mac job waited for a runner into the run summary. A job waiting for the owner's approval is not counted: the watch
+// keeps watching (up to APPROVAL_MS) and starts counting when the job is released to the Mac queue. If it is still waiting for a runner after
 // its queue cutoff (3 or 5 minutes, alternating from run to run), it starts a new run of the same workflow on the same ref with the next Mac image, then cancels this run.
 // Runs come in rounds of ROUND_SIZE (one per image). For a release run, a round that gets no Mac is followed by round B
-// 30 minutes later, then by the hourly scheduled rounds (scripts/ci-release-retry.mjs, owner 2026-12-16). Nothing starts more than 24 hours after the first run for the tag.
+// 30 minutes later, then by the half-hourly scheduled rounds (scripts/ci-release-retry.mjs, owner 2026-12-16). Nothing starts more than 24 hours after the first run for the tag.
 // GitHub cancels a Mac job that gets no runner after about 15 minutes; in our runs every job that got one got it within 5 seconds
 // (docs/SPEC.md, 2026-12-15), so waiting longer than a few minutes only loses time.
 // Reads only from the environment: GITHUB_TOKEN, GITHUB_REPOSITORY, GITHUB_RUN_ID, GITHUB_RUN_ATTEMPT, GITHUB_REF, GITHUB_API_URL,
@@ -22,10 +23,10 @@ export const ROUNDS = ['A', 'B', 'fixed'];
 /** Minutes to wait before round B (owner, 2026-12-15). */
 export const PAUSE_B = 30;
 /**
- * Scheduled rounds, UTC: every hour at 13 past (release-retry.yml; 13 past, because GitHub delays scheduled runs on the hour).
- * Hourly since 2026-12-16 (owner); before, 03:13 to 11:13 every two hours, with a round C two hours after B.
+ * Scheduled rounds, UTC: every half hour, at 13 and 43 past (release-retry.yml; not on the hour or half hour, because GitHub delays scheduled runs then).
+ * Every half hour since 2026-12-16 (owner; hourly earlier that day, and the repo is public, so the Actions minutes are free); before, 03:13 to 11:13 every two hours, with a round C two hours after B.
  */
-export const FIXED_UTC = Array.from({ length: 24 }, (_, h) => `${String(h).padStart(2, '0')}:13`);
+export const FIXED_UTC = Array.from({ length: 48 }, (_, i) => `${String(Math.floor(i / 2)).padStart(2, '0')}:${i % 2 === 0 ? '13' : '43'}`);
 /** Nothing starts later than this after the first run for the tag. */
 export const CHAIN_MS = 24 * 60 * 60 * 1000;
 export const STALL_MS = 3 * 60 * 1000;
@@ -42,6 +43,13 @@ export function otherStall(stall) {
 export const POLL_MS = 15 * 1000;
 /** The watch gives up watching (and changes nothing) after this long; the job's own timeout is a little longer. */
 export const WATCH_MS = 40 * 60 * 1000;
+/**
+ * How long, from the watch's start, the watch waits for the owner's approval of the sign job (Required reviewers on the release
+ * environment) before it gives up (and changes nothing). The queue cutoff only starts counting once the job is released to the Mac queue; before
+ * 2026-12-16 the watch stopped at the approval, so a Mac job queued after the click was never watched. APPROVAL_MS + WATCH_MS must
+ * stay under the watch job's timeout-minutes in release.yml (350): 300 + 40 = 340 minutes.
+ */
+export const APPROVAL_MS = 5 * 60 * 60 * 1000;
 /** The Mac jobs: sign for a tag run, sign-adhoc for a plain hand run. A run has only one of them; the other is skipped. */
 export const MAC_JOBS = ['sign', 'sign-adhoc'];
 /** The job before them, on Ubuntu, that packages the app (release.yml). */
@@ -236,8 +244,10 @@ export async function watch(deps) {
   deps.summary(`### Mac runner watch\nRound ${s.round}, run ${s.tryNumber} of ${ROUND_SIZE} (${kind}), image ${s.image}, queue cutoff ${s.stall} min.`);
   const queuedSince = new Map();
   const start = deps.now();
+  let deadline = start + WATCH_MS;
+  let approvalSince = null;
   let last = [];
-  while (deps.now() - start < WATCH_MS) {
+  while (deps.now() < deadline) {
     let jobs;
     try {
       jobs = (await call(deps, s, 'GET', jobsPath)).jobs ?? [];
@@ -257,8 +267,21 @@ export async function watch(deps) {
       return 0;
     }
     if (verdict.action === 'approval') {
-      deps.summary(`${waitLines(jobs).join('\n')}\nThe sign job is waiting for approval; the watch stops here.`);
-      return 0;
+      // Waiting for the owner: keep watching, with a longer limit, so the queue cutoff can start the moment the job is released.
+      if (approvalSince === null) {
+        approvalSince = deps.now();
+        deps.summary(`The sign job is waiting for approval; the watch keeps watching and starts its ${duration(s.stallMs)} queue cutoff once the job is approved.`);
+      }
+      // Counted from the watch's start, so the whole watch never runs past APPROVAL_MS + WATCH_MS (the job's timeout is above that).
+      deadline = start + APPROVAL_MS;
+      await deps.sleep(POLL_MS);
+      continue;
+    }
+    if (approvalSince !== null) {
+      // The approval came: the usual limit starts again from here.
+      approvalSince = null;
+      deadline = Math.min(deps.now() + WATCH_MS, start + APPROVAL_MS + WATCH_MS);
+      deps.summary('Approved. Watching the Mac queue.');
     }
     if (verdict.action === 'restart') {
       const stalled = `${verdict.job} got no runner on ${s.image} in ${duration(s.stallMs)}.`;
@@ -307,7 +330,7 @@ export async function watch(deps) {
     }
     await deps.sleep(POLL_MS);
   }
-  deps.summary(`${waitLines(last).join('\n')}\nStopped watching after ${duration(WATCH_MS)}.`);
+  deps.summary(`${waitLines(last).join('\n')}\nStopped watching after ${duration(deps.now() - start)}${approvalSince !== null ? ' (still waiting for approval)' : ''}.`);
   return 0;
 }
 

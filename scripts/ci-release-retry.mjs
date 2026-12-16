@@ -15,11 +15,12 @@ import { checkVersion } from './release-tools.mjs';
 import { BUILD_JOB, call, CHAIN_MS, MAC_JOBS, ROTATION } from './ci-watch-runner.mjs';
 
 /**
- * The queue cutoff a scheduled round starts with: 3 minutes in even UTC hours, 5 in odd ones, so the hourly rounds try both
- * (the watch then alternates within the round). By the hour, so a start that GitHub delays keeps its slot's value.
+ * The queue cutoff a scheduled round starts with: 3 minutes for the round at 13 past, 5 for the one at 43 past, so the
+ * half-hourly rounds try both in turn (the watch then alternates within the round). By the half of the hour, so a start that
+ * GitHub delays a little keeps its slot's value.
  */
 export function scheduledStall(now) {
-  return new Date(now).getUTCHours() % 2 === 0 ? '3' : '5';
+  return new Date(now).getUTCMinutes() >= 30 ? '5' : '3';
 }
 
 /** Reads the settings, or throws with a plain message. */

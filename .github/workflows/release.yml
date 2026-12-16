@@ -201,13 +201,14 @@ jobs:
     # Watches the Mac job of this run (sign or sign-adhoc) on a small Ubuntu machine (scripts/ci-watch-runner.mjs). Writes how long it waited
     # for a runner into the run summary. If it waits longer than the run's queue cutoff (3 or 5 minutes, alternating from run to run), it starts a new run of this workflow on the same ref
     # with the next Mac image (macos-latest, macos-15, xcode-27) and the same kind (release run or test build), then cancels this
-    # run. Runs come in rounds of 3; a release gets round B 30 minutes later, then the hourly scheduled
+    # run. Runs come in rounds of 3; a release gets round B 30 minutes later, then the half-hourly scheduled
     # rounds of release-retry.yml, never more than 24 hours after the first run. GitHub's Mac capacity is short (2026-12): a
     # job that gets a runner gets it within seconds.
     # The only job that may cancel and start runs (actions: write). No environment, no secrets, nothing from npm.
     needs: test
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # Long enough for up to 5 hours of waiting for the owner's approval of the sign job plus the usual 40 minutes (scripts/ci-watch-runner.mjs).
+    timeout-minutes: 350
     permissions:
       contents: read
       actions: write

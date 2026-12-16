@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { afterRound, ALLOWED, otherStall, CHAIN_MS, FIXED_UTC, judge, nextFixed, nextImage, permanent, POLL_MS, readSettings, ROTATION, ROUND_SIZE, STALL_MS, utcClock, waitLines, watch, WATCH_MS, type Job } from '../scripts/ci-watch-runner.mjs';
+import { existsSync, readFileSync } from 'node:fs';
+import { afterRound, ALLOWED, APPROVAL_MS, otherStall, CHAIN_MS, FIXED_UTC, judge, nextFixed, nextImage, permanent, POLL_MS, readSettings, ROTATION, ROUND_SIZE, STALL_MS, utcClock, waitLines, watch, WATCH_MS, type Job } from '../scripts/ci-watch-runner.mjs';
 
 const ENV = {
   GITHUB_TOKEN: 'test-token',
@@ -158,7 +159,7 @@ test('a test build gets one round only: its last run cancels itself and starts n
   assert.match(g.summary.join('\n'), /one round only/);
 });
 
-test('round B and a scheduled round end with no new run and name the next hourly round', async () => {
+test('round B and a scheduled round end with no new run and name the next scheduled round', async () => {
   for (const round of ['B', 'fixed']) {
     const g = fakeGitHub([[ran('build'), queued('sign')]], { start: Date.UTC(2026, 11, 15, 20, 0) });
     g.deps.env = { ...ENV, TRY: String(ROUND_SIZE), ROUND: round };
@@ -178,8 +179,8 @@ test('if the tag runs cannot be read, the last run of a round starts no new roun
 
 const at = (h: number, m = 0, day = 15) => Date.UTC(2026, 11, day, h, m);
 
-test('after round B there is no round C: the hourly scheduled rounds take over', () => {
-  const b = afterRound({ round: 'B', release: true, now: at(20, 40), chainStart: at(19) });
+test('after round B there is no round C: the half-hourly scheduled rounds take over', () => {
+  const b = afterRound({ round: 'B', release: true, now: at(20, 50), chainStart: at(19) });
   assert.ok('stop' in b && /21:13 UTC/.test(b.stop));
   assert.equal(readSettingsThrows('C'), true);
 });
@@ -190,16 +191,17 @@ test('after round A: round B in 30 minutes; a test build never gets another roun
   assert.ok('stop' in afterRound({ round: 'A', release: true, now: at(15, 45), chainStart: at(16, 0, 14) }));
 });
 
-test('the next scheduled round is the next hour at 13 past, within 24 hours of the first run', () => {
-  assert.equal(FIXED_UTC.length, 24);
-  assert.equal(FIXED_UTC[0], '00:13');
-  assert.equal(FIXED_UTC[23], '23:13');
+test('the next scheduled round is the next 13 or 43 past, within 24 hours of the first run', () => {
+  assert.equal(FIXED_UTC.length, 48);
+  assert.deepEqual([FIXED_UTC[0], FIXED_UTC[1], FIXED_UTC[2], FIXED_UTC[47]], ['00:13', '00:43', '01:13', '23:43']);
   assert.equal(utcClock(nextFixed(at(20), at(19))!), '20:13 UTC');
-  assert.equal(nextFixed(at(20, 13), at(19)), at(21, 13));
-  assert.equal(nextFixed(at(23, 30), at(19)), at(0, 13, 16));
-  // A tag pushed at 10:00: 09:13 the next day is inside the 24 hours, 10:13 is not.
-  assert.equal(nextFixed(at(8, 20, 16), at(10)), at(9, 13, 16));
-  assert.equal(nextFixed(at(9, 20, 16), at(10)), null);
+  assert.equal(nextFixed(at(20, 13), at(19)), at(20, 43));
+  assert.equal(nextFixed(at(20, 43), at(19)), at(21, 13));
+  assert.equal(nextFixed(at(23, 50), at(19)), at(0, 13, 16));
+  // A tag pushed at 10:00: 09:43 the next day is inside the 24 hours, 10:13 is not.
+  assert.equal(nextFixed(at(8, 50, 16), at(10)), at(9, 13, 16));
+  assert.equal(nextFixed(at(9, 20, 16), at(10)), at(9, 43, 16));
+  assert.equal(nextFixed(at(9, 50, 16), at(10)), null);
   assert.equal(CHAIN_MS, 86_400_000);
 });
 
@@ -312,3 +314,59 @@ test('the queue cutoff alternates 3 and 5 minutes from run to run, and a 5-minut
 function readSettingsThrows(round: string) {
   try { readSettings({ ...ENV, ROUND: round }); return false; } catch { return true; }
 }
+
+const waiting: Job[] = [ran('test'), ran('build'), { name: 'sign', status: 'waiting' } as Job, skipped('sign-adhoc')];
+
+test('a Mac job waiting for approval is watched, and its queue cutoff starts only once it is approved', async () => {
+  const hours = 3; // the owner takes three hours to click
+  const polls = (hours * 60 * 60 * 1000) / POLL_MS;
+  const g = fakeGitHub([...Array.from({ length: polls }, () => waiting), [ran('test'), ran('build'), queued('sign'), skipped('sign-adhoc')]]);
+  assert.equal(await watch(g.deps), 0);
+  const posts = g.calls.filter((c) => c.method === 'POST');
+  assert.equal(posts.length, 2); // a new run, then cancel this one
+  assert.equal(posts[0]!.url, 'https://api.example.test/repos/example/app/actions/workflows/release.yml/dispatches');
+  // The cutoff counted from the approval, not from the start: exactly polls waiting looks, then STALL_MS/POLL_MS + 1 queued looks.
+  const gets = g.calls.filter((c) => c.method === 'GET' && c.url.includes('/jobs')).length;
+  assert.equal(gets, polls + STALL_MS / POLL_MS + 1);
+  const text = g.summary.join('\n');
+  assert.match(text, /waiting for approval; the watch keeps watching/);
+  assert.match(text, /Approved\. Watching the Mac queue\./);
+  assert.match(text, /got no runner on macos-latest in 3 min/);
+});
+
+test('approval then a runner: nothing is restarted, and the summary says how long the Mac job waited', async () => {
+  const g = fakeGitHub([waiting, waiting, [ran('test'), ran('build'), queued('sign'), skipped('sign-adhoc')], [ran('test'), ran('build'), ran('sign'), skipped('sign-adhoc')]]);
+  assert.equal(await watch(g.deps), 0);
+  assert.equal(g.calls.filter((c) => c.method === 'POST').length, 0);
+  assert.match(g.summary.join('\n'), /- sign: got runner GitHub Actions 7 after 4 s/);
+});
+
+test('with no approval the watch gives up after APPROVAL_MS, without changing anything', async () => {
+  const g = fakeGitHub([waiting]);
+  assert.equal(await watch(g.deps), 0);
+  assert.equal(g.calls.filter((c) => c.method === 'POST').length, 0);
+  assert.equal(g.calls.length, APPROVAL_MS / POLL_MS);
+  assert.match(g.summary.join('\n'), /Stopped watching after 300 min 0 s \(still waiting for approval\)/);
+});
+
+test('the watch job can run as long as the watch may: APPROVAL_MS + WATCH_MS fits inside its timeout-minutes', () => {
+  const yml = readFileSync(existsSync('public/.github/workflows/release.yml') ? 'public/.github/workflows/release.yml' : '.github/workflows/release.yml', 'utf8');
+  const job = /\n {2}watch:\n[\s\S]*?\n {2}sign:/.exec(yml)?.[0] ?? '';
+  const minutes = Number(/timeout-minutes: (\d+)/.exec(job)?.[1]);
+  assert.ok(Number.isInteger(minutes));
+  assert.ok(minutes * 60 * 1000 > APPROVAL_MS + WATCH_MS, `${minutes} minutes is not enough`);
+  assert.ok(minutes <= 360, 'GitHub-hosted jobs stop at 360 minutes');
+});
+
+test('an approval just before the limit still gets the full queue cutoff, and the watch never runs past APPROVAL_MS + WATCH_MS', async () => {
+  const polls = APPROVAL_MS / POLL_MS - 1; // approved at the last look before the approval limit
+  const g = fakeGitHub([...Array.from({ length: polls }, () => waiting), [ran('test'), ran('build'), queued('sign'), skipped('sign-adhoc')]]);
+  assert.equal(await watch(g.deps), 0);
+  assert.equal(g.calls.filter((c) => c.method === 'POST').length, 2); // it still restarted after the cutoff
+  const slow = fakeGitHub([...Array.from({ length: polls }, () => waiting), [ran('test'), ran('build'), { name: 'sign', status: 'in_progress' } as Job, skipped('sign-adhoc')]]);
+  assert.equal(await watch(slow.deps), 0);
+  // The watch stops at APPROVAL_MS + WATCH_MS from its start, whatever happens.
+  assert.ok(slow.calls.length * POLL_MS <= APPROVAL_MS + WATCH_MS);
+  // Its last look falls one poll before the 340 min limit.
+  assert.match(slow.summary.join('\n'), /Stopped watching after 339 min 45 s\./);
+});

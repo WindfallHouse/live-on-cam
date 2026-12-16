@@ -1,13 +1,13 @@
-# Scheduled rounds for a release whose Mac job got no GitHub runner (owner, 2026-12-15; hourly since 2026-12-16).
+# Scheduled rounds for a release whose Mac job got no GitHub runner (owner, 2026-12-15; hourly, then every half hour, since 2026-12-16).
 # At each time below it runs scripts/ci-release-retry.mjs, which starts one round of Release runs on the current version's
 # tag only if a pushed tag started the chain, nothing has succeeded, nothing is still going, the newest run stopped for lack
 # of a Mac, and the first run is less than 24 hours old. Otherwise it does nothing.
-# Every hour, 13 minutes past, because GitHub delays scheduled runs on the hour; this must match FIXED_UTC in
+# Every half hour, at 13 and 43 minutes past, because GitHub delays scheduled runs on the hour; this must match FIXED_UTC in
 # scripts/ci-watch-runner.mjs. A scheduled workflow runs from the default branch.
 name: Release retry
 on:
   schedule:
-    - cron: '13 * * * *'
+    - cron: '13,43 * * * *'
 permissions: {}
 defaults:
   run:

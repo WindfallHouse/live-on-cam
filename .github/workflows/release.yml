@@ -6,6 +6,8 @@
 # string "true" counts the same as a ticked box). Anything else is a plain hand run: signed ad hoc, no release.
 # The second way in lets the owner pick the Mac image per run when the default one has no free runner
 # (docs/audit-2026-12-12-release.md, finding 3, changed on purpose on 2026-12-15: opt-in box, same gates as a pushed tag).
+# The app is packaged on Ubuntu (build), so a run needs only ONE Mac job: sign for a tag run, sign-adhoc for a plain hand run.
+# GitHub's Mac runners are short (2026-12), and two Mac jobs in a row meant two waits for one (owner, 2026-12-16).
 # The certificate is used only in the sign job, on a fresh Mac that never installs or runs anything from npm. The build job,
 # which does, hands over the unsigned app (docs/audit-2026-12-12-release.md, finding 1).
 name: Release
@@ -15,7 +17,7 @@ on:
   workflow_dispatch:
     inputs:
       runner:
-        description: 'Mac runner image for the build and sign jobs (Apple silicon only; a pushed tag uses the repository variable MAC_RUNNER, else macos-latest)'
+        description: 'Mac runner image for the Mac job, sign or sign-adhoc (Apple silicon only; a pushed tag uses the repository variable MAC_RUNNER, else macos-latest)'
         type: choice
         default: macos-latest
         options:
@@ -38,16 +40,21 @@ on:
         options:
           - A
           - B
-          - C
           - fixed
       pause:
-        description: 'Minutes to wait before this run starts (set by the watch for rounds B and C; leave at 0)'
+        description: 'Minutes to wait before this run starts (set by the watch for round B; leave at 0)'
         type: choice
         default: '0'
         options:
           - '0'
           - '30'
-          - '120'
+      stall:
+        description: 'Minutes a Mac job may wait for a runner before the watch moves on (alternates 3 and 5 by itself; leave at 3)'
+        type: choice
+        default: '3'
+        options:
+          - '3'
+          - '5'
 permissions: {}
 # bash with pipefail, so a failing command in a pipe fails its step.
 defaults:
@@ -71,13 +78,13 @@ jobs:
         run: |
           echo "Sign and make a draft release is ticked, but 'Use workflow from' is not a v* tag. Pick the tag, or untick the box." >&2
           exit 1
-      # Rounds B and C (started by the watch) wait here first, on this small Ubuntu machine, before anything asks for a Mac.
+      # Round B (started by the watch) waits here first, on this small Ubuntu machine, before anything asks for a Mac.
       - name: Wait before this round
-        if: inputs.pause == '30' || inputs.pause == '120'
+        if: inputs.pause == '30'
         env:
           PAUSE: ${{ inputs.pause }}
         run: |
-          case "$PAUSE" in 30|120) sleep $(( PAUSE * 60 )) ;; *) exit 1 ;; esac
+          case "$PAUSE" in 30) sleep $(( PAUSE * 60 )) ;; *) exit 1 ;; esac
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
@@ -103,13 +110,57 @@ jobs:
         run: npm audit --omit=dev | tee -a "$GITHUB_STEP_SUMMARY" || true
 
   build:
+    # Packages the Mac app on Ubuntu: @electron/packager and @electron/fuses are plain JavaScript, and the app is arm64 only
+    # (LCC_ARCH). Nothing here signs: the Mac job signs the whole app afterwards (codesign --force --deep), which also gives
+    # the framework that the fuses changed a valid signature again.
+    # No environment and no secrets: this job runs npm packages.
     needs: test
-    # Default macos-latest (Apple silicon; it resolved to macos-26-arm64 on 2026-12-12 and ran at once). macos-14 is retired (GitHub
-    # refuses the label). macos-15 jobs sat unstarted for 15 minutes on 2026-12-11 (capacity), so the others are offered. A hand run can pick another Apple silicon image from the Run workflow dropdown.
-    # A pushed tag has no dropdown: it uses the repository variable MAC_RUNNER (Settings > Secrets and variables > Actions > Variables) when set, else macos-latest.
-    # A hand run on a tag with Sign ticked takes the dropdown's image for both Mac jobs.
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      - name: Package the app
+        id: package
+        run: |
+          out="$(LCC_ARCH=arm64 node scripts/package-mac.mjs | tail -n 1)"
+          echo "dir=$out" >> "$GITHUB_OUTPUT"
+      - name: Check the packaged app
+        env:
+          DIR: ${{ steps.package.outputs.dir }}
+        run: node scripts/check-mac-package.mjs "$DIR/Live & On Cam.app"
+      - name: Check the Electron fuses
+        env:
+          DIR: ${{ steps.package.outputs.dir }}
+        run: node scripts/check-fuses.mjs "$DIR/Live & On Cam.app"
+      # Hand the unsigned app to the Mac job. tar keeps the symbolic links and permissions inside the app, which an artifact
+      # upload on its own would lose (macOS tar reads this POSIX format; checked with bsdtar on 2026-12-16).
+      - name: Pack the unsigned app for the Mac job
+        env:
+          DIR: ${{ steps.package.outputs.dir }}
+        run: tar --format=posix -cf unsigned-app.tar -C "$DIR" "Live & On Cam.app"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-app
+          path: unsigned-app.tar
+          if-no-files-found: error
+          compression-level: 6
+          retention-days: 1
+
+  sign-adhoc:
+    # Plain hand run only (not a tag run): signs ad hoc on a Mac (no certificate exists in this job) and makes the release files,
+    # so a test build checks the same Mac steps as a release. Runs no npm package, like the sign job. No environment and no secret.
+    if: ${{ !((github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && format('{0}', inputs.release) == 'true')) && startsWith(github.ref, 'refs/tags/v')) }}
+    needs: build
     runs-on: ${{ inputs.runner || vars.MAC_RUNNER || 'macos-latest' }}
-    # No environment and no secrets: this job runs npm packages. A plain hand run finishes here, signed ad hoc.
     permissions:
       contents: read
     env:
@@ -123,63 +174,34 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-          cache: npm
       - name: The runner is Apple silicon
         run: |
           echo "Runner image: $RUNNER_IMAGE, machine: $(uname -m)"
           test "$(uname -m)" = arm64
-      - run: npm ci --ignore-scripts
-      - run: npm run build
-      - name: Package the app
-        id: package
-        run: |
-          out="$(LCC_ARCH=arm64 node scripts/package-mac.mjs | tail -n 1)"
-          echo "app=$out/Live & On Cam.app" >> "$GITHUB_OUTPUT"
-      - name: Check the Electron fuses
-        env:
-          APP: ${{ steps.package.outputs.app }}
-        run: node scripts/check-fuses.mjs "$APP"
-      # Tag run: hand the unsigned app to the sign job. ditto keeps the symbolic links and permissions inside the app, which
-      # an artifact upload on its own would lose.
-      - name: Pack the unsigned app for the sign job
-        if: (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && format('{0}', inputs.release) == 'true')) && startsWith(github.ref, 'refs/tags/v')
-        env:
-          APP: ${{ steps.package.outputs.app }}
-        run: ditto -c -k --keepParent "$APP" unsigned-app.zip
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && format('{0}', inputs.release) == 'true')) && startsWith(github.ref, 'refs/tags/v')
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: unsigned-app
-          path: unsigned-app.zip
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 1
-      # Hand run: sign ad hoc (no certificate exists in this job) and make the release files here.
+          path: unsigned
+      - name: Unpack the unsigned app
+        run: bash scripts/ci-unpack-app.sh unsigned/unsigned-app.tar unsigned/app
       - name: Sign ad hoc
         id: sign
-        if: ${{ !((github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && format('{0}', inputs.release) == 'true')) && startsWith(github.ref, 'refs/tags/v')) }}
-        env:
-          APP: ${{ steps.package.outputs.app }}
-        run: bash scripts/ci-sign.sh "$APP"
+        run: bash scripts/ci-sign.sh "unsigned/app/Live & On Cam.app"
       - name: Disk image, checks and checksums
-        if: ${{ !((github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && format('{0}', inputs.release) == 'true')) && startsWith(github.ref, 'refs/tags/v')) }}
         env:
-          APP: ${{ steps.package.outputs.app }}
           SIGNED: ${{ steps.sign.outputs.signed }}
-        run: bash scripts/ci-release-files.sh "$APP" hand
+        run: bash scripts/ci-release-files.sh "unsigned/app/Live & On Cam.app" hand
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ !((github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && format('{0}', inputs.release) == 'true')) && startsWith(github.ref, 'refs/tags/v')) }}
         with:
           name: release-files
           path: release/
           if-no-files-found: error
 
-
   watch:
-    # Watches the Mac jobs of this run on a small Ubuntu machine (scripts/ci-watch-runner.mjs). Writes how long each one waited
-    # for a runner into the run summary. If one waits more than 3 minutes, it starts a new run of this workflow on the same ref
+    # Watches the Mac job of this run (sign or sign-adhoc) on a small Ubuntu machine (scripts/ci-watch-runner.mjs). Writes how long it waited
+    # for a runner into the run summary. If it waits longer than the run's queue cutoff (3 or 5 minutes, alternating from run to run), it starts a new run of this workflow on the same ref
     # with the next Mac image (macos-latest, macos-15, xcode-27) and the same kind (release run or test build), then cancels this
-    # run. Runs come in rounds of 3; a release gets round B 30 minutes later and round C 2 hours after that, then the scheduled
+    # run. Runs come in rounds of 3; a release gets round B 30 minutes later, then the hourly scheduled
     # rounds of release-retry.yml, never more than 24 hours after the first run. GitHub's Mac capacity is short (2026-12): a
     # job that gets a runner gets it within seconds.
     # The only job that may cancel and start runs (actions: write). No environment, no secrets, nothing from npm.
@@ -194,6 +216,7 @@ jobs:
       RUNNER_IMAGE: ${{ inputs.runner || vars.MAC_RUNNER || 'macos-latest' }}
       TRY: ${{ inputs.try || '1' }}
       ROUND: ${{ inputs.round || 'A' }}
+      STALL: ${{ inputs.stall || '3' }}
       RELEASE: ${{ (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && format('{0}', inputs.release) == 'true')) && startsWith(github.ref, 'refs/tags/v') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -225,15 +248,15 @@ jobs:
         with:
           node-version: 24
       - name: The runner is Apple silicon
-        run: test "$(uname -m)" = arm64
+        run: |
+          echo "Runner image: $RUNNER_IMAGE, machine: $(uname -m)"
+          test "$(uname -m)" = arm64
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: unsigned-app
           path: unsigned
       - name: Unpack the unsigned app
-        run: |
-          ditto -x -k unsigned/unsigned-app.zip unsigned/app
-          test -d "unsigned/app/Live & On Cam.app"
+        run: bash scripts/ci-unpack-app.sh unsigned/unsigned-app.tar unsigned/app
       - name: Sign with the release certificate
         id: sign
         env:
@@ -258,7 +281,7 @@ jobs:
           if-no-files-found: error
 
   release:
-    # Only for a tag run (see the top). A plain hand run stops after the build.
+    # Only for a tag run (see the top). A plain hand run stops after sign-adhoc.
     if: (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && format('{0}', inputs.release) == 'true')) && startsWith(github.ref, 'refs/tags/v')
     needs: sign
     runs-on: ubuntu-latest

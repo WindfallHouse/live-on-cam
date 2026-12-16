@@ -12,7 +12,15 @@
 import { appendFileSync, readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { checkVersion } from './release-tools.mjs';
-import { call, CHAIN_MS, MAC_JOBS, ROTATION } from './ci-watch-runner.mjs';
+import { BUILD_JOB, call, CHAIN_MS, MAC_JOBS, ROTATION } from './ci-watch-runner.mjs';
+
+/**
+ * The queue cutoff a scheduled round starts with: 3 minutes in even UTC hours, 5 in odd ones, so the hourly rounds try both
+ * (the watch then alternates within the round). By the hour, so a start that GitHub delays keeps its slot's value.
+ */
+export function scheduledStall(now) {
+  return new Date(now).getUTCHours() % 2 === 0 ? '3' : '5';
+}
 
 /** Reads the settings, or throws with a plain message. */
 export function readRetrySettings(env, packageJson) {
@@ -43,7 +51,9 @@ export function decide(runs, newestJobs, now, released) {
   if (!(now < start + CHAIN_MS)) return { start: false, why: 'the 24 hours since the first run are up' };
   const test = newestJobs.find((j) => j.name === 'test');
   if (test?.conclusion !== 'success') return { start: false, why: 'the newest run did not pass its tests, so a new runner will not help' };
-  const stuck = newestJobs.some((j) => MAC_JOBS.includes(j.name) && j.status === 'completed' && j.conclusion !== 'success' && j.conclusion !== 'skipped' && !j.runner_name);
+  // build counts too: a tag made before the build moved to Ubuntu (2026-12-16; 1.0.0-beta.3 and older) built on a Mac, and a
+  // run uses the workflow as of its tag. On Ubuntu, build always gets a runner, so this changes nothing for newer tags.
+  const stuck = newestJobs.some((j) => [...MAC_JOBS, BUILD_JOB].includes(j.name) && j.status === 'completed' && j.conclusion !== 'success' && j.conclusion !== 'skipped' && !j.runner_name);
   if (!stuck) return { start: false, why: 'the newest run did not stop for lack of a Mac' };
   return { start: true };
 }
@@ -76,11 +86,12 @@ export async function retry(deps) {
       deps.summary(`Scheduled round for ${s.tag}: nothing started (${verdict.why}).`);
       return 0;
     }
+    const stall = scheduledStall(deps.now());
     await call(deps, s, 'POST', `/repos/${s.repo}/actions/workflows/release.yml/dispatches`, {
       ref: s.tag,
-      inputs: { runner: ROTATION[0], release: 'true', round: 'fixed', try: '1', pause: '0' },
+      inputs: { runner: ROTATION[0], release: 'true', round: 'fixed', try: '1', pause: '0', stall },
     });
-    deps.summary(`Scheduled round for ${s.tag}: started a release run on ${ROTATION[0]} (round "fixed", run 1).`);
+    deps.summary(`Scheduled round for ${s.tag}: started a release run on ${ROTATION[0]} (round "fixed", run 1, queue cutoff ${stall} min).`);
     return 0;
   } catch (e) {
     deps.summary(`Scheduled round for ${s.tag}: stopped, because a request to GitHub failed (${e.message}). Nothing was started.`);

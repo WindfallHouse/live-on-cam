@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { afterRound, ALLOWED, CHAIN_MS, FIXED_UTC, judge, nextFixed, nextImage, permanent, POLL_MS, QUIET_FROM, QUIET_TO, readSettings, ROTATION, ROUND_SIZE, STALL_MS, utcClock, waitLines, watch, WATCH_MS, type Job } from '../scripts/ci-watch-runner.mjs';
+import { afterRound, ALLOWED, otherStall, CHAIN_MS, FIXED_UTC, judge, nextFixed, nextImage, permanent, POLL_MS, readSettings, ROTATION, ROUND_SIZE, STALL_MS, utcClock, waitLines, watch, WATCH_MS, type Job } from '../scripts/ci-watch-runner.mjs';
 
 const ENV = {
   GITHUB_TOKEN: 'test-token',
@@ -15,7 +15,7 @@ const ENV = {
 };
 
 /** A fake GitHub: each GET of the jobs returns the next list (the last one repeats); POSTs are recorded. */
-function fakeGitHub(lists: Job[][], opts: { dispatchStatus?: number; cancelStatus?: number; getStatus?: number; start?: number; runs?: unknown[]; runsStatus?: number } = {}) {
+function fakeGitHub(lists: Job[][], opts: { dispatchStatus?: number; cancelStatus?: number; getStatus?: number; start?: number; runs?: unknown[]; runsStatus?: number; artifacts?: unknown[]; deleteStatus?: number } = {}) {
   const calls: { method: string; url: string; body?: any }[] = [];
   let i = 0;
   let clock = opts.start ?? 0;
@@ -29,10 +29,15 @@ function fakeGitHub(lists: Job[][], opts: { dispatchStatus?: number; cancelStatu
           const runs = opts.runs ?? [{ head_branch: 'v1.0.0', created_at: new Date(opts.start ?? 0).toISOString() }];
           return { ok: true, status: 200, json: async () => ({ workflow_runs: runs }) };
         }
+        if (url.includes('/artifacts')) return { ok: true, status: 200, json: async () => ({ artifacts: opts.artifacts ?? [{ id: 7, name: 'unsigned-app' }] }) };
         if (opts.getStatus) return { ok: false, status: opts.getStatus, json: async () => null };
         const jobs = lists[Math.min(i, lists.length - 1)];
         i += 1;
         return { ok: true, status: 200, json: async () => ({ jobs }) };
+      }
+      if (init.method === 'DELETE') {
+        const status = opts.deleteStatus ?? 204;
+        return { ok: status < 300, status, json: async () => null };
       }
       const status = url.endsWith('/dispatches') ? (opts.dispatchStatus ?? 204) : (opts.cancelStatus ?? 202);
       return { ok: status < 300, status, json: async () => null };
@@ -76,67 +81,76 @@ test('settings are checked before anything runs', () => {
 
 test('a job counts as stalled only after STALL_MS in the queue; a job waiting for approval never does', () => {
   const since = new Map<string, number>();
-  assert.equal(judge([queued('build')], since, 0).action, 'wait');
-  assert.equal(judge([queued('build')], since, STALL_MS - 1).action, 'wait');
-  assert.deepEqual(judge([queued('build')], since, STALL_MS), { action: 'restart', job: 'build' });
+  assert.equal(judge([ran('build'), queued('sign')], since, 0).action, 'wait');
+  assert.equal(judge([ran('build'), queued('sign')], since, STALL_MS - 1).action, 'wait');
+  assert.deepEqual(judge([ran('build'), queued('sign')], since, STALL_MS), { action: 'restart', job: 'sign' });
+  const adhoc = new Map<string, number>();
+  assert.equal(judge([ran('build'), skipped('sign'), queued('sign-adhoc')], adhoc, 0).action, 'wait');
+  assert.deepEqual(judge([ran('build'), skipped('sign'), queued('sign-adhoc')], adhoc, STALL_MS), { action: 'restart', job: 'sign-adhoc' });
   const approval = new Map<string, number>();
-  assert.equal(judge([ran('build'), { name: 'sign', status: 'waiting' }], approval, 0).action, 'approval');
-  assert.equal(judge([ran('build'), { name: 'sign', status: 'waiting' }], approval, STALL_MS * 10).action, 'approval');
+  assert.equal(judge([ran('build'), { name: 'sign', status: 'waiting' }, skipped('sign-adhoc')], approval, 0).action, 'approval');
+  assert.equal(judge([ran('build'), { name: 'sign', status: 'waiting' }, skipped('sign-adhoc')], approval, STALL_MS * 10).action, 'approval');
 });
 
-test('the clock for sign starts when sign is first seen in the queue, not when build started', () => {
+test('build runs on Ubuntu: a build in its queue is never a Mac stall, and the clock starts when the Mac job is first seen', () => {
   const since = new Map<string, number>();
-  assert.equal(judge([{ name: 'build', status: 'in_progress' }], since, 0).action, 'wait');
-  // build finished, sign not listed yet: keep waiting, not done
-  assert.equal(judge([ran('build')], since, STALL_MS).action, 'wait');
-  assert.equal(judge([ran('build'), queued('sign')], since, STALL_MS * 2).action, 'wait');
-  assert.deepEqual(judge([ran('build'), queued('sign')], since, STALL_MS * 3), { action: 'restart', job: 'sign' });
+  assert.equal(judge([queued('build')], since, STALL_MS * 5).action, 'wait');
+  assert.equal(judge([{ name: 'build', status: 'in_progress' }], since, STALL_MS * 6).action, 'wait');
+  // build finished, the Mac job not listed yet: keep waiting, not done
+  assert.equal(judge([ran('build')], since, STALL_MS * 7).action, 'wait');
+  assert.equal(judge([ran('build'), queued('sign')], since, STALL_MS * 8).action, 'wait');
+  assert.deepEqual(judge([ran('build'), queued('sign')], since, STALL_MS * 9), { action: 'restart', job: 'sign' });
 });
 
-test('done when build fails, or when build succeeds and sign has finished or was skipped', () => {
+test('done when build fails, or when build succeeds and every Mac job listed has finished or was skipped', () => {
   assert.equal(judge([ran('build', 'failure')], new Map(), 0).action, 'done');
-  assert.equal(judge([ran('build'), skipped('sign')], new Map(), 0).action, 'done');
-  assert.equal(judge([ran('build'), ran('sign')], new Map(), 0).action, 'done');
+  assert.equal(judge([ran('build', 'cancelled')], new Map(), 0).action, 'done');
+  assert.equal(judge([ran('build'), ran('sign'), skipped('sign-adhoc')], new Map(), 0).action, 'done');
+  assert.equal(judge([ran('build'), skipped('sign'), ran('sign-adhoc')], new Map(), 0).action, 'done');
+  assert.equal(judge([ran('build'), skipped('sign'), { name: 'sign-adhoc', status: 'in_progress' }], new Map(), 0).action, 'wait');
+  // GitHub may list the skipped job a moment before the one that runs: that is not done yet.
+  assert.equal(judge([ran('build'), skipped('sign-adhoc')], new Map(), 0).action, 'wait');
+  assert.equal(judge([ran('build'), skipped('sign')], new Map(), 0).action, 'wait');
   assert.equal(judge([ran('test')], new Map(), 0).action, 'wait');
 });
 
-test('the summary says how long each Mac job waited', () => {
-  assert.deepEqual(waitLines([ran('test'), ran('build'), skipped('sign')]), ['- build: got runner GitHub Actions 7 after 4 s', '- sign: skipped']);
-  assert.deepEqual(waitLines([queued('build')]), ['- build: no runner yet (queued)']);
+test('the summary says how long the Mac job waited, and not the Ubuntu build', () => {
+  assert.deepEqual(waitLines([ran('test'), ran('build'), skipped('sign'), ran('sign-adhoc')]), ['- sign: skipped', '- sign-adhoc: got runner GitHub Actions 7 after 4 s']);
+  assert.deepEqual(waitLines([ran('build'), queued('sign')]), ['- sign: no runner yet (queued)']);
 });
 
-test('a stalled build starts the next run on the next image, then cancels this run', async () => {
-  const g = fakeGitHub([[ran('test'), queued('build')]]);
+test('a stalled Mac job starts the next run on the next image, then cancels this run', async () => {
+  const g = fakeGitHub([[ran('test'), ran('build'), queued('sign')]]);
   assert.equal(await watch(g.deps), 0);
   const posts = g.calls.filter((c) => c.method === 'POST');
   assert.equal(posts.length, 2);
   assert.equal(posts[0]!.url, 'https://api.example.test/repos/example/app/actions/workflows/release.yml/dispatches');
-  assert.deepEqual(posts[0]!.body, { ref: 'v1.0.0', inputs: { runner: 'macos-15', round: 'A', try: '2', pause: '0', release: 'true' } });
+  assert.deepEqual(posts[0]!.body, { ref: 'v1.0.0', inputs: { runner: 'macos-15', round: 'A', try: '2', pause: '0', stall: '5', release: 'true' } });
   assert.equal(posts[1]!.url, 'https://api.example.test/repos/example/app/actions/runs/100/cancel');
   // It waited the full stall time first, polling every POLL_MS.
-  const gets = g.calls.filter((c) => c.method === 'GET').length;
+  const gets = g.calls.filter((c) => c.method === 'GET' && c.url.includes('/jobs')).length;
   assert.equal(gets, STALL_MS / POLL_MS + 1);
   assert.ok(g.calls[0]!.url.endsWith('/actions/runs/100/attempts/1/jobs?per_page=100'));
 });
 
 test('a test build restarts as a test build', async () => {
-  const g = fakeGitHub([[queued('build')]]);
+  const g = fakeGitHub([[ran('build'), queued('sign')]]);
   g.deps.env = { ...ENV, GITHUB_REF: 'refs/heads/main', RELEASE: 'false', RUNNER_IMAGE: 'xcode-27', TRY: '2' };
   assert.equal(await watch(g.deps), 0);
-  assert.deepEqual(g.calls.find((c) => c.url.endsWith('/dispatches'))!.body, { ref: 'main', inputs: { runner: 'macos-latest', round: 'A', try: '3', pause: '0', release: 'false' } });
+  assert.deepEqual(g.calls.find((c) => c.url.endsWith('/dispatches'))!.body, { ref: 'main', inputs: { runner: 'macos-latest', round: 'A', try: '3', pause: '0', stall: '5', release: 'false' } });
 });
 
 test('the last run of round A starts round B on macos-latest after a 30-minute pause, then cancels itself', async () => {
-  const g = fakeGitHub([[queued('build')]]);
+  const g = fakeGitHub([[ran('build'), queued('sign')]]);
   g.deps.env = { ...ENV, TRY: String(ROUND_SIZE), RUNNER_IMAGE: 'xcode-27' };
   assert.equal(await watch(g.deps), 0);
-  assert.deepEqual(g.calls.find((c) => c.url.endsWith('/dispatches'))!.body, { ref: 'v1.0.0', inputs: { runner: 'macos-latest', round: 'B', try: '1', pause: '30', release: 'true' } });
+  assert.deepEqual(g.calls.find((c) => c.url.endsWith('/dispatches'))!.body, { ref: 'v1.0.0', inputs: { runner: 'macos-latest', round: 'B', try: '1', pause: '30', stall: '5', release: 'true' } });
   assert.equal(g.calls.filter((c) => c.url.endsWith('/cancel')).length, 1);
   assert.match(g.summary.join('\n'), /Started round B, run 1 on macos-latest, after a 30-minute pause, and cancelled this one/);
 });
 
 test('a test build gets one round only: its last run cancels itself and starts nothing', async () => {
-  const g = fakeGitHub([[queued('build')]]);
+  const g = fakeGitHub([[ran('build'), queued('sign')]]);
   g.deps.env = { ...ENV, GITHUB_REF: 'refs/heads/main', RELEASE: 'false', TRY: String(ROUND_SIZE) };
   assert.equal(await watch(g.deps), 1);
   assert.equal(g.calls.filter((c) => c.url.endsWith('/dispatches')).length, 0);
@@ -144,18 +158,18 @@ test('a test build gets one round only: its last run cancels itself and starts n
   assert.match(g.summary.join('\n'), /one round only/);
 });
 
-test('rounds C and fixed end with no new run and name the next scheduled round', async () => {
-  for (const round of ['C', 'fixed']) {
-    const g = fakeGitHub([[queued('build')]], { start: Date.UTC(2026, 11, 15, 20, 0) });
+test('round B and a scheduled round end with no new run and name the next hourly round', async () => {
+  for (const round of ['B', 'fixed']) {
+    const g = fakeGitHub([[ran('build'), queued('sign')]], { start: Date.UTC(2026, 11, 15, 20, 0) });
     g.deps.env = { ...ENV, TRY: String(ROUND_SIZE), ROUND: round };
     assert.equal(await watch(g.deps), 1, round);
     assert.equal(g.calls.filter((c) => c.url.endsWith('/dispatches')).length, 0, round);
-    assert.match(g.summary.join('\n'), /next scheduled round is at 03:13 UTC/, round);
+    assert.match(g.summary.join('\n'), /next scheduled round is at 20:13 UTC/, round);
   }
 });
 
 test('if the tag runs cannot be read, the last run of a round starts no new round', async () => {
-  const g = fakeGitHub([[queued('build')]], { runsStatus: 500 });
+  const g = fakeGitHub([[ran('build'), queued('sign')]], { runsStatus: 500 });
   g.deps.env = { ...ENV, TRY: String(ROUND_SIZE) };
   assert.equal(await watch(g.deps), 1);
   assert.equal(g.calls.filter((c) => c.url.endsWith('/dispatches')).length, 0);
@@ -164,21 +178,10 @@ test('if the tag runs cannot be read, the last run of a round starts no new roun
 
 const at = (h: number, m = 0, day = 15) => Date.UTC(2026, 11, day, h, m);
 
-test('after round B: round C two hours later, unless that lands in the scheduled hours or past 24 hours', () => {
-  // Evening: C at 22:00, fine.
-  assert.deepEqual(afterRound({ round: 'B', release: true, now: at(20), chainStart: at(19) }), { round: 'C', pause: 120 });
-  // C would start at 02:00 exactly: the first quiet minute, skipped.
-  const quiet = afterRound({ round: 'B', release: true, now: at(0), chainStart: at(23, 0, 14) });
-  assert.ok('stop' in quiet && /02:00 UTC, in the hours of the scheduled rounds/.test(quiet.stop) && /03:13 UTC/.test(quiet.stop));
-  // C would start at 01:59: still allowed.
-  assert.deepEqual(afterRound({ round: 'B', release: true, now: at(23, 59, 14), chainStart: at(23, 0, 14) }), { round: 'C', pause: 120 });
-  // C would start at 11:13, the end of the quiet hours: allowed.
-  assert.deepEqual(afterRound({ round: 'B', release: true, now: at(9, 13), chainStart: at(8) }), { round: 'C', pause: 120 });
-  // Past 24 hours from the first run: skipped.
-  const late = afterRound({ round: 'B', release: true, now: at(18), chainStart: at(19, 0, 14) });
-  assert.ok('stop' in late && /after the 24 hours/.test(late.stop));
-  assert.equal(QUIET_FROM, 120);
-  assert.equal(QUIET_TO, 673);
+test('after round B there is no round C: the hourly scheduled rounds take over', () => {
+  const b = afterRound({ round: 'B', release: true, now: at(20, 40), chainStart: at(19) });
+  assert.ok('stop' in b && /21:13 UTC/.test(b.stop));
+  assert.equal(readSettingsThrows('C'), true);
 });
 
 test('after round A: round B in 30 minutes; a test build never gets another round', () => {
@@ -187,27 +190,28 @@ test('after round A: round B in 30 minutes; a test build never gets another roun
   assert.ok('stop' in afterRound({ round: 'A', release: true, now: at(15, 45), chainStart: at(16, 0, 14) }));
 });
 
-test('the next scheduled round is the first of 03:13, 05:13, 07:13, 09:13, 11:13 UTC after now, within 24 hours of the first run', () => {
-  assert.deepEqual(FIXED_UTC, ['03:13', '05:13', '07:13', '09:13', '11:13']);
-  assert.equal(utcClock(nextFixed(at(20), at(19))!), '03:13 UTC');
-  assert.equal(nextFixed(at(20), at(19)), at(3, 13, 16));
-  assert.equal(nextFixed(at(5, 13), at(4)), at(7, 13));
-  assert.equal(nextFixed(at(11, 13), at(10)), at(3, 13, 16));
-  // A tag pushed at 10:00: 09:13 the next day is inside the 24 hours, 11:13 is not.
-  assert.equal(nextFixed(at(7, 20, 16), at(10)), at(9, 13, 16));
+test('the next scheduled round is the next hour at 13 past, within 24 hours of the first run', () => {
+  assert.equal(FIXED_UTC.length, 24);
+  assert.equal(FIXED_UTC[0], '00:13');
+  assert.equal(FIXED_UTC[23], '23:13');
+  assert.equal(utcClock(nextFixed(at(20), at(19))!), '20:13 UTC');
+  assert.equal(nextFixed(at(20, 13), at(19)), at(21, 13));
+  assert.equal(nextFixed(at(23, 30), at(19)), at(0, 13, 16));
+  // A tag pushed at 10:00: 09:13 the next day is inside the 24 hours, 10:13 is not.
+  assert.equal(nextFixed(at(8, 20, 16), at(10)), at(9, 13, 16));
   assert.equal(nextFixed(at(9, 20, 16), at(10)), null);
   assert.equal(CHAIN_MS, 86_400_000);
 });
 
 test('if the new run cannot be started, this run is not cancelled', async () => {
-  const g = fakeGitHub([[queued('build')]], { dispatchStatus: 403 });
+  const g = fakeGitHub([[ran('build'), queued('sign')]], { dispatchStatus: 403 });
   assert.equal(await watch(g.deps), 1);
   assert.equal(g.calls.filter((c) => c.url.endsWith('/cancel')).length, 0);
   assert.match(g.summary.join('\n'), /Could not start a new run \(POST .* answered 403\)/);
 });
 
 test('a run whose Mac jobs get runners changes nothing and only writes the wait times', async () => {
-  const g = fakeGitHub([[queued('build')], [{ ...ran('build'), status: 'in_progress', conclusion: null }], [ran('build')], [ran('build'), ran('sign')]]);
+  const g = fakeGitHub([[queued('build')], [{ ...ran('build'), status: 'in_progress', conclusion: null }], [ran('build')], [ran('build'), queued('sign')], [ran('build'), ran('sign'), skipped('sign-adhoc')]]);
   assert.equal(await watch(g.deps), 0);
   assert.equal(g.calls.filter((c) => c.method === 'POST').length, 0);
   assert.match(g.summary.join('\n'), /- sign: got runner GitHub Actions 7 after 4 s/);
@@ -221,7 +225,7 @@ test('the watch stops by itself after WATCH_MS without changing anything', async
 });
 
 test('bad settings stop the watch before any request', async () => {
-  const g = fakeGitHub([[queued('build')]]);
+  const g = fakeGitHub([[ran('build'), queued('sign')]]);
   g.deps.env = { ...ENV, RUNNER_IMAGE: 'ubuntu-latest' };
   assert.equal(await watch(g.deps), 1);
   assert.equal(g.calls.length, 0);
@@ -229,23 +233,23 @@ test('bad settings stop the watch before any request', async () => {
 
 test('a sign job time is marked as possibly including the wait for approval', () => {
   assert.deepEqual(waitLines([ran('sign')]), ['- sign: got runner GitHub Actions 7 after 4 s (includes any wait for approval)']);
-  assert.deepEqual(waitLines([ran('build')]), ['- build: got runner GitHub Actions 7 after 4 s']);
+  assert.deepEqual(waitLines([ran('sign-adhoc')]), ['- sign-adhoc: got runner GitHub Actions 7 after 4 s']);
 });
 
 test('an answer that will not change (4xx except 429) stops the watch at once; 429 and 5xx are retried', async () => {
   assert.ok(permanent(401) && permanent(403) && permanent(404));
   assert.ok(!permanent(429) && !permanent(500) && !permanent(undefined));
-  const g = fakeGitHub([[queued('build')]], { getStatus: 403 });
+  const g = fakeGitHub([[ran('build'), queued('sign')]], { getStatus: 403 });
   assert.equal(await watch(g.deps), 1);
   assert.equal(g.calls.length, 1);
   assert.match(g.summary.join('\n'), /answered 403\); the watch stops/);
-  const busy = fakeGitHub([[queued('build')]], { getStatus: 503 });
+  const busy = fakeGitHub([[ran('build'), queued('sign')]], { getStatus: 503 });
   assert.equal(await watch(busy.deps), 0);
   assert.equal(busy.calls.length, WATCH_MS / POLL_MS);
 });
 
 test('if this run cannot be cancelled after the new one started, the watch fails and says two runs are live', async () => {
-  const g = fakeGitHub([[queued('build')]], { cancelStatus: 409 });
+  const g = fakeGitHub([[ran('build'), queued('sign')]], { cancelStatus: 409 });
   assert.equal(await watch(g.deps), 1);
   assert.equal(g.calls.filter((c) => c.url.endsWith('/dispatches')).length, 1);
   assert.match(g.summary.join('\n'), /could not cancel this run \(POST .* answered 409\)\. Two runs are now live/);
@@ -253,7 +257,58 @@ test('if this run cannot be cancelled after the new one started, the watch fails
 });
 
 test('without fetch (Node older than 18) the watch does not start', async () => {
-  const g = fakeGitHub([[queued('build')]]);
+  const g = fakeGitHub([[ran('build'), queued('sign')]]);
   assert.equal(await watch({ ...g.deps, fetch: undefined as never }), 1);
   assert.equal(g.calls.length, 0);
 });
+
+test('a cancelled run has its files deleted first, so a chain does not fill the artifact storage; a failed delete changes nothing else', async () => {
+  const g = fakeGitHub([[ran('build'), queued('sign')]], { artifacts: [{ id: 7 }, { id: 8 }, { id: 'x' }] });
+  assert.equal(await watch(g.deps), 0);
+  const order = g.calls.filter((c) => c.method !== 'GET').map((c) => `${c.method} ${c.url.replace('https://api.example.test/repos/example/app/actions/', '')}`);
+  // The cancel is the last request: it also stops this watch.
+  assert.deepEqual(order, ['POST workflows/release.yml/dispatches', 'DELETE artifacts/7', 'DELETE artifacts/8', 'POST runs/100/cancel']);
+  const failing = fakeGitHub([[ran('build'), queued('sign')]], { deleteStatus: 403 });
+  assert.equal(await watch(failing.deps), 0);
+  assert.match(failing.summary.join('\n'), /and cancelled this one/);
+});
+
+test('files are kept when the next run cannot be started (this run goes on), and deleted before the last round cancels itself', async () => {
+  const kept = fakeGitHub([[ran('build'), queued('sign')]], { dispatchStatus: 403 });
+  await watch(kept.deps);
+  assert.equal(kept.calls.filter((c) => c.method === 'DELETE').length, 0);
+  const last = fakeGitHub([[ran('build'), queued('sign-adhoc')]]);
+  last.deps.env = { ...ENV, RELEASE: 'false', GITHUB_REF: 'refs/heads/main', TRY: String(ROUND_SIZE) };
+  assert.equal(await watch(last.deps), 1);
+  assert.deepEqual(last.calls.filter((c) => c.method !== 'GET').map((c) => c.method), ['DELETE', 'POST']);
+});
+
+test('the queue cutoff alternates 3 and 5 minutes from run to run, and a 5-minute run waits the full 5 minutes', async () => {
+  assert.equal(otherStall('3'), '5');
+  assert.equal(otherStall('5'), '3');
+  assert.equal(readSettings(ENV).stallMs, STALL_MS);
+  assert.equal(readSettings({ ...ENV, STALL: '5' }).stallMs, 5 * 60 * 1000);
+  assert.throws(() => readSettings({ ...ENV, STALL: '4' }), /STALL/);
+  assert.throws(() => readSettings({ ...ENV, STALL: '5; echo' }), /STALL/);
+  const since = new Map<string, number>();
+  const five = 5 * 60 * 1000;
+  assert.equal(judge([ran('build'), queued('sign')], since, 0, five).action, 'wait');
+  assert.equal(judge([ran('build'), queued('sign')], since, STALL_MS, five).action, 'wait');
+  assert.deepEqual(judge([ran('build'), queued('sign')], since, five, five), { action: 'restart', job: 'sign' });
+  const g = fakeGitHub([[ran('build'), queued('sign')]]);
+  g.deps.env = { ...ENV, STALL: '5' };
+  assert.equal(await watch(g.deps), 0);
+  assert.equal(g.calls.filter((c) => c.method === 'GET' && c.url.includes('/jobs')).length, five / POLL_MS + 1);
+  assert.equal(g.calls.find((c) => c.url.endsWith('/dispatches'))!.body.inputs.stall, '3');
+  assert.match(g.summary.join('\n'), /queue cutoff 5 min/);
+  assert.match(g.summary.join('\n'), /got no runner on macos-latest in 5 min 0 s/);
+  // The next round starts with the other cutoff too, so each image gets both over two rounds.
+  const last = fakeGitHub([[ran('build'), queued('sign')]], { start: Date.UTC(2026, 11, 15, 16, 0), runs: [{ head_branch: 'v1.0.0', created_at: new Date(Date.UTC(2026, 11, 15, 16, 0)).toISOString() }] });
+  last.deps.env = { ...ENV, TRY: '3', STALL: '3' };
+  await watch(last.deps);
+  assert.deepEqual(last.calls.find((c) => c.url.endsWith('/dispatches'))!.body.inputs, { runner: 'macos-latest', round: 'B', try: '1', pause: '30', stall: '5', release: 'true' });
+});
+
+function readSettingsThrows(round: string) {
+  try { readSettings({ ...ENV, ROUND: round }); return false; } catch { return true; }
+}

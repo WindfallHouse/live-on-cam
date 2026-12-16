@@ -1,10 +1,9 @@
-// Watches the Mac jobs of a Release run (the watch job in .github/workflows/release.yml, on Ubuntu).
+// Watches the Mac job of a Release run, sign or sign-adhoc (the watch job in .github/workflows/release.yml, on Ubuntu).
 //   node scripts/ci-watch-runner.mjs
-// Writes how long each Mac job waited for a runner into the run summary. If a Mac job is still waiting for a runner after
-// STALL_MS, it starts a new run of the same workflow on the same ref with the next Mac image, then cancels this run.
+// Writes how long the Mac job waited for a runner into the run summary. If it is still waiting for a runner after
+// its queue cutoff (3 or 5 minutes, alternating from run to run), it starts a new run of the same workflow on the same ref with the next Mac image, then cancels this run.
 // Runs come in rounds of ROUND_SIZE (one per image). For a release run, a round that gets no Mac is followed by round B
-// 30 minutes later and round C 2 hours after that (skipped in the quiet hours, when a scheduled round comes anyway); the
-// scheduled rounds are scripts/ci-release-retry.mjs. Nothing starts more than 24 hours after the first run for the tag.
+// 30 minutes later, then by the hourly scheduled rounds (scripts/ci-release-retry.mjs, owner 2026-12-16). Nothing starts more than 24 hours after the first run for the tag.
 // GitHub cancels a Mac job that gets no runner after about 15 minutes; in our runs every job that got one got it within 5 seconds
 // (docs/SPEC.md, 2026-12-15), so waiting longer than a few minutes only loses time.
 // Reads only from the environment: GITHUB_TOKEN, GITHUB_REPOSITORY, GITHUB_RUN_ID, GITHUB_RUN_ATTEMPT, GITHUB_REF, GITHUB_API_URL,
@@ -19,22 +18,34 @@ export const ROTATION = ['macos-latest', 'macos-15', 'xcode-27'];
 export const ALLOWED = ['macos-latest', 'macos-26', 'xcode-27', 'macos-15'];
 /** Runs in one round: one per image. */
 export const ROUND_SIZE = ROTATION.length;
-export const ROUNDS = ['A', 'B', 'C', 'fixed'];
-/** Minutes to wait before round B and before round C (owner, 2026-12-15). */
+export const ROUNDS = ['A', 'B', 'fixed'];
+/** Minutes to wait before round B (owner, 2026-12-15). */
 export const PAUSE_B = 30;
-export const PAUSE_C = 120;
-/** Scheduled rounds, UTC (release-retry.yml runs at these times; 13 past, because GitHub delays scheduled runs on the hour). */
-export const FIXED_UTC = ['03:13', '05:13', '07:13', '09:13', '11:13'];
-/** Round C is skipped when it would start in [QUIET_FROM, QUIET_TO) minutes past midnight UTC: a scheduled round comes anyway. */
-export const QUIET_FROM = 2 * 60;
-export const QUIET_TO = 11 * 60 + 13;
+/**
+ * Scheduled rounds, UTC: every hour at 13 past (release-retry.yml; 13 past, because GitHub delays scheduled runs on the hour).
+ * Hourly since 2026-12-16 (owner); before, 03:13 to 11:13 every two hours, with a round C two hours after B.
+ */
+export const FIXED_UTC = Array.from({ length: 24 }, (_, h) => `${String(h).padStart(2, '0')}:13`);
 /** Nothing starts later than this after the first run for the tag. */
 export const CHAIN_MS = 24 * 60 * 60 * 1000;
 export const STALL_MS = 3 * 60 * 1000;
+/**
+ * The queue cutoff alternates between 3 and 5 minutes from one run to the next (owner, 2026-12-16), to learn whether a
+ * runner ever turns up between 3 and 5 minutes. A run's cutoff is its STALL input; the next run it starts gets the other one.
+ * With 3 images per round, the alternation runs on across rounds, so each image is tried with both.
+ */
+export const STALL_CHOICES = ['3', '5'];
+/** The other cutoff, for the next run. */
+export function otherStall(stall) {
+  return stall === '3' ? '5' : '3';
+}
 export const POLL_MS = 15 * 1000;
 /** The watch gives up watching (and changes nothing) after this long; the job's own timeout is a little longer. */
 export const WATCH_MS = 40 * 60 * 1000;
-export const MAC_JOBS = ['build', 'sign'];
+/** The Mac jobs: sign for a tag run, sign-adhoc for a plain hand run. A run has only one of them; the other is skipped. */
+export const MAC_JOBS = ['sign', 'sign-adhoc'];
+/** The job before them, on Ubuntu, that packages the app (release.yml). */
+export const BUILD_JOB = 'build';
 
 /** The image after `image` in ROTATION. */
 export function nextImage(image) {
@@ -63,6 +74,8 @@ export function readSettings(env) {
   if (!/^[1-3]$/.test(tryText)) throw new Error(`TRY must be 1, 2 or 3, not: ${tryText}`);
   const round = env.ROUND || 'A';
   if (!ROUNDS.includes(round)) throw new Error(`ROUND must be one of ${ROUNDS.join(', ')}, not: ${round}`);
+  const stall = env.STALL || '3';
+  if (!STALL_CHOICES.includes(stall)) throw new Error(`STALL must be 3 or 5 (minutes), not: ${stall}`);
   const release = env.RELEASE === 'true';
   if (release && !ref.startsWith('refs/tags/v')) throw new Error('RELEASE is true but the ref is not a v* tag.');
   return {
@@ -70,13 +83,8 @@ export function readSettings(env) {
     api: (env.GITHUB_API_URL || 'https://api.github.com').replace(/\/+$/, ''),
     repo, runId, attempt, ref, image, release, round,
     tryNumber: Number(tryText),
+    stall, stallMs: Number(stall) * 60 * 1000,
   };
-}
-
-/** Minutes past midnight UTC. */
-function utcMinutes(ms) {
-  const d = new Date(ms);
-  return d.getUTCHours() * 60 + d.getUTCMinutes();
 }
 
 /** "HH:MM UTC". */
@@ -110,12 +118,6 @@ export function afterRound({ round, release, now, chainStart }) {
     if (t < chainStart + CHAIN_MS) return { round: 'B', pause: PAUSE_B };
     return { stop: later };
   }
-  if (round === 'B') {
-    const t = now + PAUSE_C * 60_000;
-    const quiet = utcMinutes(t) >= QUIET_FROM && utcMinutes(t) < QUIET_TO;
-    if (!quiet && t < chainStart + CHAIN_MS) return { round: 'C', pause: PAUSE_C };
-    return { stop: `Round C would start at ${utcClock(t)}, ${quiet ? 'in the hours of the scheduled rounds' : 'after the 24 hours'}, so it is skipped. ${later}` };
-  }
   return { stop: later };
 }
 
@@ -129,24 +131,47 @@ export function duration(ms) {
  * One look at the jobs. `queuedSince` remembers when each Mac job was first seen waiting for a runner (a job waiting for an
  * approval has status "waiting" and is not counted). Returns what to do next.
  */
-export function judge(jobs, queuedSince, now) {
+export function judge(jobs, queuedSince, now, stallMs = STALL_MS) {
   const mac = jobs.filter((j) => MAC_JOBS.includes(j.name));
   for (const j of mac) {
     if (j.status === 'queued') {
       if (!queuedSince.has(j.name)) queuedSince.set(j.name, now);
-      if (now - queuedSince.get(j.name) >= STALL_MS) return { action: 'restart', job: j.name };
+      if (now - queuedSince.get(j.name) >= stallMs) return { action: 'restart', job: j.name };
     } else {
       queuedSince.delete(j.name);
     }
   }
-  // GitHub lists the sign job only once build has finished. Done when build failed or was cancelled, or when build succeeded
-  // and the sign job has finished (a test build lists it as skipped).
-  const build = mac.find((j) => j.name === 'build');
-  const sign = mac.find((j) => j.name === 'sign');
-  if (build?.status === 'completed' && (build.conclusion !== 'success' || sign?.status === 'completed')) return { action: 'done' };
+  // GitHub lists the Mac jobs only once build (on Ubuntu) has finished. Done when build failed or was cancelled, or when build
+  // succeeded and every Mac job listed has finished (the one that does not apply to this run is listed as skipped).
+  const build = jobs.find((j) => j.name === BUILD_JOB);
+  if (build?.status === 'completed') {
+    if (build.conclusion !== 'success') return { action: 'done' };
+    // The real Mac job must be among them: GitHub may list the skipped one a moment before the one that runs.
+    if (mac.some((j) => j.conclusion !== 'skipped') && mac.every((j) => j.status === 'completed')) return { action: 'done' };
+  }
   const open = mac.filter((j) => j.status !== 'completed');
   if (open.length > 0 && open.every((j) => j.status === 'waiting')) return { action: 'approval' };
   return { action: 'wait' };
+}
+
+/**
+ * Deletes this run's artifacts (the unsigned app from the build job) just before the watch cancels the run, so the runs a chain leaves
+ * behind do not fill the repository's artifact storage (500 MB on GitHub's free plan for a private repo). Never fails the
+ * watch: what it cannot delete expires after a day (retention-days in release.yml). Returns how many it deleted.
+ */
+export async function dropArtifacts(deps, s) {
+  let n = 0;
+  try {
+    const list = (await call(deps, s, 'GET', `/repos/${s.repo}/actions/runs/${s.runId}/artifacts?per_page=100`))?.artifacts ?? [];
+    for (const a of list) {
+      if (!Number.isSafeInteger(a?.id)) continue;
+      await call(deps, s, 'DELETE', `/repos/${s.repo}/actions/artifacts/${a.id}`);
+      n++;
+    }
+  } catch (e) {
+    deps.log(`Could not delete this run's files (${e.message}); they expire after a day.`);
+  }
+  return n;
 }
 
 /** One line per Mac job for the summary: how long it waited for a runner. */
@@ -208,7 +233,7 @@ export async function watch(deps) {
   }
   const jobsPath = `/repos/${s.repo}/actions/runs/${s.runId}/attempts/${s.attempt}/jobs?per_page=100`;
   const kind = s.release ? 'release run' : 'test build';
-  deps.summary(`### Mac runner watch\nRound ${s.round}, run ${s.tryNumber} of ${ROUND_SIZE} (${kind}), image ${s.image}.`);
+  deps.summary(`### Mac runner watch\nRound ${s.round}, run ${s.tryNumber} of ${ROUND_SIZE} (${kind}), image ${s.image}, queue cutoff ${s.stall} min.`);
   const queuedSince = new Map();
   const start = deps.now();
   let last = [];
@@ -226,7 +251,7 @@ export async function watch(deps) {
       continue;
     }
     last = jobs;
-    const verdict = judge(jobs, queuedSince, deps.now());
+    const verdict = judge(jobs, queuedSince, deps.now(), s.stallMs);
     if (verdict.action === 'done') {
       deps.summary(waitLines(jobs).join('\n'));
       return 0;
@@ -236,10 +261,10 @@ export async function watch(deps) {
       return 0;
     }
     if (verdict.action === 'restart') {
-      const stalled = `${verdict.job} got no runner on ${s.image} in ${duration(STALL_MS)}.`;
+      const stalled = `${verdict.job} got no runner on ${s.image} in ${duration(s.stallMs)}.`;
       let inputs;
       if (s.tryNumber < ROUND_SIZE) {
-        inputs = { runner: nextImage(s.image), round: s.round, try: String(s.tryNumber + 1), pause: '0' };
+        inputs = { runner: nextImage(s.image), round: s.round, try: String(s.tryNumber + 1), pause: '0', stall: otherStall(s.stall) };
       } else {
         let plan;
         try {
@@ -249,10 +274,12 @@ export async function watch(deps) {
         }
         if ('stop' in plan) {
           deps.summary(`${stalled}\nRound ${s.round} got no Mac. ${plan.stop}`);
+          // Files first: cancelling this run also stops this watch, so the cancel must be its last request.
+          await dropArtifacts(deps, s);
           await call(deps, s, 'POST', `/repos/${s.repo}/actions/runs/${s.runId}/cancel`).catch((e) => deps.log(`Cancel failed: ${e.message}`));
           return 1;
         }
-        inputs = { runner: ROTATION[0], round: plan.round, try: '1', pause: String(plan.pause) };
+        inputs = { runner: ROTATION[0], round: plan.round, try: '1', pause: String(plan.pause), stall: otherStall(s.stall) };
       }
       const next = `round ${inputs.round}, run ${inputs.try} on ${inputs.runner}${inputs.pause !== '0' ? `, after a ${inputs.pause}-minute pause` : ''}`;
       try {
@@ -266,6 +293,9 @@ export async function watch(deps) {
         deps.summary(`${stalled}\nCould not start a new run (${e.message}). Start one by hand from the Actions tab.`);
         return 1;
       }
+      // This run is given up once the next one has started, so its files go first: cancelling this run also stops this watch
+      // within seconds, so the cancel must be its last request. If the cancel then fails, the summary says to cancel by hand.
+      await dropArtifacts(deps, s);
       try {
         await call(deps, s, 'POST', `/repos/${s.repo}/actions/runs/${s.runId}/cancel`);
       } catch (e) {

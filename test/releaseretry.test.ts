@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { decide, madeRelease, readRetrySettings, retry, type Run } from '../scripts/ci-release-retry.mjs';
+import { decide, madeRelease, readRetrySettings, retry, scheduledStall, type Run } from '../scripts/ci-release-retry.mjs';
 import type { Job } from '../scripts/ci-watch-runner.mjs';
 
 const T0 = Date.UTC(2026, 11, 15, 20, 0);
@@ -8,7 +8,8 @@ const HOUR = 3_600_000;
 const run = (over: Partial<Run> = {}): Run => ({ id: 1, head_branch: 'v1.0.0', event: 'push', status: 'completed', conclusion: 'cancelled', created_at: new Date(T0).toISOString(), run_attempt: 1, ...over });
 const stuckJobs: Job[] = [
   { name: 'test', status: 'completed', conclusion: 'success', runner_name: 'GitHub Actions 3' },
-  { name: 'build', status: 'completed', conclusion: 'cancelled', runner_name: null },
+  { name: 'build', status: 'completed', conclusion: 'success', runner_name: 'GitHub Actions 4' },
+  { name: 'sign', status: 'completed', conclusion: 'cancelled', runner_name: null },
 ];
 
 test('starts a round when a pushed tag got no Mac, nothing succeeded or is going, and it is within 24 hours', () => {
@@ -28,9 +29,13 @@ test('does nothing in every other case, and says why', () => {
   assert.match(why([run()], stuckJobs, T0 + 24 * HOUR), /24 hours/);
   assert.match(why([run()], [{ name: 'test', status: 'completed', conclusion: 'failure' }], T0), /did not pass its tests/);
   // A Mac job that did get a runner and then failed (a signing error, say) is not retried.
-  assert.match(why([run()], [stuckJobs[0]!, { name: 'build', status: 'completed', conclusion: 'failure', runner_name: 'GitHub Actions 9' }], T0), /lack of a Mac/);
-  // The sign job stuck counts the same as build.
-  assert.deepEqual(decide([run()], [stuckJobs[0]!, { name: 'build', status: 'completed', conclusion: 'success', runner_name: 'GitHub Actions 9' }, { name: 'sign', status: 'completed', conclusion: 'cancelled', runner_name: null }], T0, false), { start: true });
+  assert.match(why([run()], [stuckJobs[0]!, stuckJobs[1]!, { name: 'sign', status: 'completed', conclusion: 'failure', runner_name: 'GitHub Actions 9' }], T0), /lack of a Mac/);
+  // A plain hand run's Mac job (sign-adhoc) stuck counts the same as sign.
+  assert.deepEqual(decide([run()], [stuckJobs[0]!, stuckJobs[1]!, { name: 'sign', status: 'completed', conclusion: 'skipped', runner_name: null }, { name: 'sign-adhoc', status: 'completed', conclusion: 'cancelled', runner_name: null }], T0, false), { start: true });
+  // A tag made before the build moved to Ubuntu (1.0.0-beta.3 and older) ran build on a Mac: build stuck still counts.
+  assert.deepEqual(decide([run()], [stuckJobs[0]!, { name: 'build', status: 'completed', conclusion: 'cancelled', runner_name: null }], T0, false), { start: true });
+  // The Ubuntu build failing (it got a runner) is not a lack of a Mac.
+  assert.match(why([run()], [stuckJobs[0]!, { name: 'build', status: 'completed', conclusion: 'failure', runner_name: 'GitHub Actions 4' }], T0), /lack of a Mac/);
 });
 
 test('settings: the tag comes from package.json and must be a plain version', () => {
@@ -75,7 +80,7 @@ test('a scheduled round starts a release run on the tag: macos-latest, round fix
   const posts = f.calls.filter((c) => c.method === 'POST');
   assert.equal(posts.length, 1);
   assert.equal(posts[0]!.url, 'https://api.example.test/repos/example/app/actions/workflows/release.yml/dispatches');
-  assert.deepEqual(posts[0]!.body, { ref: 'v1.0.0', inputs: { runner: 'macos-latest', release: 'true', round: 'fixed', try: '1', pause: '0' } });
+  assert.deepEqual(posts[0]!.body, { ref: 'v1.0.0', inputs: { runner: 'macos-latest', release: 'true', round: 'fixed', try: '1', pause: '0', stall: '5' } });
 });
 
 test('no tag, or runs for another branch only: nothing is started', async () => {
@@ -107,4 +112,11 @@ test('a failed request writes one summary line and exits 1, starting nothing', a
   assert.equal(await retry(f.deps), 1);
   assert.equal(f.calls.filter((c) => c.method === 'POST').length, 0);
   assert.match(f.summary.join('\n'), /stopped, because a request to GitHub failed \(GET .* answered 502\)\. Nothing was started\./);
+});
+
+test('hourly scheduled rounds alternate the queue cutoff: 3 minutes in even UTC hours, 5 in odd ones; a late start keeps its hour', () => {
+  const at = (h: number, m: number) => scheduledStall(Date.UTC(2026, 11, 16, h, m));
+  assert.deepEqual([at(0, 13), at(1, 13), at(2, 13), at(3, 13), at(22, 13), at(23, 13)], ['3', '5', '3', '5', '3', '5']);
+  assert.equal(at(3, 50), '5');
+  assert.equal(at(4, 59), '3');
 });

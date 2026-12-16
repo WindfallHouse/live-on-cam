@@ -11,3 +11,4 @@ export declare function retry(deps: {
   env: Record<string, string | undefined>;
   packageJson: string;
 }): Promise<number>;
+export declare function scheduledStall(now: number): string;

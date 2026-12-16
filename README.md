@@ -59,7 +59,7 @@ Use **Uninstall Live & On Cam** in the app menu. It asks whether to remove only 
 Private by design. Your cams, history and settings are stored encrypted on your Mac, and the key stays in your Keychain. Lock the app with Touch ID, blur previews until you hover, blur the whole app when you switch away, and hide the window from screen sharing and recordings.
 
 - No accounts, no analytics, no tracking.
-- The app contacts only the cam sites you have saved, to see who is online and to show previews (previews can be switched off in Settings), and GitHub, to check once a day for a new version (this can be switched off too).
+- The app contacts only the cam sites you have saved and their image servers, to see who is online and to show previews (previews can be switched off in Settings), and GitHub, to check once a day for a new version (this can be switched off too).
 - The cam sites and GitHub see your internet address when the app asks them, as they would if you visited them.
 - Updates install only when you click Update.
 - Your list is never sent to the author or anyone else.

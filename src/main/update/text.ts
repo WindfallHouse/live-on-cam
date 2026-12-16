@@ -18,6 +18,27 @@ export function updateFailed(current: string, why: string): ConfirmRequest {
   };
 }
 
+/** What "Check for Updates…" in the app menu found, for the window that answers it (a small notice at the bottom of the page was easy to miss). */
+export type MenuCheck =
+  | { kind: 'none' }
+  | { kind: 'available'; version: string; canInstall: boolean }
+  | { kind: 'error'; reason: 'offline' | 'server' }
+  | { kind: 'busy'; what: 'checking' | 'installing' };
+
+export const UPDATE_ERROR_TEXT = { offline: 'No internet connection.', server: 'Could not reach the update server. Try again later.' } as const;
+
+/** The answer window for the menu check, or null when the update question itself should open (a newer version this copy can install). */
+export function menuCheckWindow(r: MenuCheck, current: string): ConfirmRequest | null {
+  const close = [{ label: 'Close', kind: 'primary' as const }];
+  switch (r.kind) {
+    case 'none': return { title: 'You’re up to date', text: `You have version ${current}, the latest one.`, buttons: close, defaultIndex: 0, cancelIndex: 0 };
+    case 'available':
+      return r.canInstall ? null : { title: `Version ${r.version} is available`, text: `You have ${current}. This copy cannot install updates itself. Download the new version from the project’s releases page.`, buttons: close, defaultIndex: 0, cancelIndex: 0 };
+    case 'error': return { title: 'Could not check for updates', text: UPDATE_ERROR_TEXT[r.reason], buttons: close, defaultIndex: 0, cancelIndex: 0, badge: 'problem' };
+    case 'busy': return { title: r.what === 'installing' ? 'An update is being installed' : 'Already checking for updates', text: r.what === 'installing' ? 'Please leave the app open.' : 'The answer shows in Settings > Updates.', buttons: close, defaultIndex: 0, cancelIndex: 0 };
+  }
+}
+
 /** What the next start says about an update that was started by the last run. Null: nothing to say. */
 export function resultMessage(r: UpdateResult, current: string): { notice: { title: string; sub: string } } | { window: ConfirmRequest } {
   if (r.kind === 'ok') return { notice: { title: `Updated to ${r.version}`, sub: 'Your cams and settings are as you left them.' } };

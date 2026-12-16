@@ -49,6 +49,8 @@ export function parseRoomLine(line: string): ParsedRoom | null {
   // MyFreeCams profiles look like profiles.myfreecams.com/<name>; LiveJasmin like /en/chat/<name>.
   let candidate = parts[0] ?? '';
   if (provider === 'livejasmin') candidate = parts[parts.length - 1] ?? '';
+  // CAM4 profile links look like www.cam4.com/u/<name>; the first segment "u" is not the room (owner's clean-Mac test, 2026-12-16).
+  if (provider === 'cam4' && candidate.toLowerCase() === 'u') candidate = parts[1] ?? '';
   // MyFreeCams rooms are www.myfreecams.com/#Name; profiles.myfreecams.com/Name also works.
   if (provider === 'myfreecams' && url.hash.length > 1) candidate = decodeURIComponent(url.hash.slice(1)).split(/[/?&]/)[0] ?? '';
   if (NOT_ROOMS.has(candidate.toLowerCase()) || !USERNAME.test(candidate)) return null;

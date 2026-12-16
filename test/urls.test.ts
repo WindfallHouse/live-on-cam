@@ -9,6 +9,20 @@ test('parses cam links from the old list format', () => {
   assert.deepEqual(parseRoomLine('chaturbate.com/no_scheme/'), { provider: 'chaturbate', username: 'no_scheme' });
 });
 
+test('a CAM4 profile link (/u/<name>) is read as the name after the "u", with or without a trailing slash, query or www', () => {
+  assert.deepEqual(parseRoomLine('https://www.cam4.com/u/demo_user'), { provider: 'cam4', username: 'demo_user' });
+  assert.deepEqual(parseRoomLine('https://cam4.com/u/Demo.User-2/'), { provider: 'cam4', username: 'Demo.User-2' });
+  assert.deepEqual(parseRoomLine('www.cam4.com/u/demo_user?ref=x  # note'), { provider: 'cam4', username: 'demo_user' });
+  assert.deepEqual(parseRoomLine('https://www.cam4.com/U/demo_user'), { provider: 'cam4', username: 'demo_user' });
+  // The bare "u" page is not a room, and neither is a /u/ link with no name.
+  assert.equal(parseRoomLine('https://www.cam4.com/u'), null);
+  assert.equal(parseRoomLine('https://www.cam4.com/u/'), null);
+  assert.equal(parseRoomLine('https://www.cam4.com/u/na%20me'), null);
+  // The same first segment on another site is still a room name there.
+  assert.deepEqual(parseRoomLine('https://chaturbate.com/u/'), { provider: 'chaturbate', username: 'u' });
+  assert.deepEqual(parseCamLine('https://www.cam4.com/u/demo_user favorite'), { provider: 'cam4', username: 'demo_user', favorite: true });
+});
+
 test('ignores comments, blanks, site pages and other sites', () => {
   assert.equal(parseRoomLine('# === LIVE (2) ==='), null);
   assert.equal(parseRoomLine('   '), null);

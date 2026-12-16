@@ -12,7 +12,9 @@ test('site health: waiting, working, failing, slowed, unsupported', () => {
   const h = new Health(() => now);
   let r = h.report({ chaturbate: 2, cam4: 1, stripchat: 1 }, ready, { stripchat: 'Needs a Stripchat key' });
   assert.deepEqual(r.map((x) => [x.provider, x.state]), [['chaturbate', 'waiting'], ['cam4', 'waiting'], ['stripchat', 'unsupported']]);
-  assert.equal(h.report({ chaturbate: 2 }, ready, {}).length, 1); // sites without rooms are left out
+  // Every site the app can check is listed, even with no rooms; a site it cannot check is listed only when you have rooms there.
+  const none = h.report({ chaturbate: 2 }, ready, {});
+  assert.deepEqual(none.map((x) => [x.provider, x.state, x.rooms]), [['chaturbate', 'waiting', 2], ['cam4', 'waiting', 0]]);
   assert.equal(hasProblem(r), false);
 
   h.record('chaturbate', { ok: true });
@@ -25,9 +27,9 @@ test('site health: waiting, working, failing, slowed, unsupported', () => {
   assert.equal(h.report({ chaturbate: 2 }, ready, {})[0]?.state, 'ok');
 
   h.record('cam4', { ok: false, rateLimited: true, message: 'CAM4 asked us to slow down' });
-  assert.equal(h.report({ cam4: 1 }, ready, {})[0]?.state, 'slowed');
+  assert.equal(h.report({ cam4: 1 }, ready, {}).find((x) => x.provider === 'cam4')?.state, 'slowed');
   now += SLOWED_FOR_MS + 1;
-  assert.equal(h.report({ cam4: 1 }, ready, {})[0]?.state, 'waiting'); // one failure, never answered
+  assert.equal(h.report({ cam4: 1 }, ready, {}).find((x) => x.provider === 'cam4')?.state, 'waiting'); // one failure, never answered
   // A site without rooms never counts as a problem.
   h.record('cam4', { ok: false, rateLimited: true, message: 'x' });
   assert.equal(hasProblem(h.report({ cam4: 0 }, ready, {})), false);
@@ -136,7 +138,7 @@ test('site states are named Connected, Slowed down and Not connected, each with 
   assert.equal(h.report({ chaturbate: 1 }, ready, {})[0]?.detail, 'Last refresh 17:56');
   now += 60_000;
   h.record('cam4', { ok: false, rateLimited: true, message: 'x' });
-  assert.equal(h.report({ cam4: 1 }, ready, {})[0]?.detail, 'Asked us to slow down at 17:57. Checking more slowly for 15 minutes.');
+  assert.equal(h.report({ cam4: 1 }, ready, {}).find((x) => x.provider === 'cam4')?.detail, 'Asked us to slow down at 17:57. Checking more slowly for 15 minutes.');
   for (let i = 0; i < FAILING_AFTER; i++) h.record('chaturbate', { ok: false, rateLimited: false, message: 'Not answering' });
   assert.equal(h.report({ chaturbate: 1 }, ready, {})[0]?.detail, 'Not answering (since 17:57)');
 });

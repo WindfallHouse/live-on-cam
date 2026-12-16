@@ -53,11 +53,12 @@ test('every release has a versioned download name and the fixed name the page li
   assert.deepEqual(assetNames('1.2.3'), { versioned: 'LiveOnCam-1.2.3-arm64.dmg', fixed: 'LiveOnCam-arm64.dmg' });
 });
 
-test('fuse read-back: all four switches as wanted passes; any other state is named', () => {
-  const good = { 0: 48, 2: 48, 3: 48, 5: 49 };
+test('fuse read-back: all five switches as wanted passes; any other state is named', () => {
+  const good = { 0: 48, 2: 48, 3: 48, 4: 49, 5: 49 };
   assert.deepEqual(fuseProblems(good), []);
   assert.deepEqual(fuseProblems({ ...good, 0: 49 }), ['RunAsNode should be off but reads on']);
   assert.deepEqual(fuseProblems({ ...good, 5: 48 }), ['OnlyLoadAppFromAsar should be on but reads off']);
+  assert.deepEqual(fuseProblems({ ...good, 4: 48 }), ['EnableEmbeddedAsarIntegrityValidation should be on but reads off']);
   assert.deepEqual(fuseProblems({ ...good, 3: 144 }), ['EnableNodeCliInspectArguments should be off but reads state 144']);
 });
 

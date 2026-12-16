@@ -323,7 +323,7 @@ test('stageApp copies the app only when signature, id and version match, and alw
   }
 });
 
-import { resultMessage, updateFailed, updateQuestion } from '../src/main/update/text.ts';
+import { menuCheckWindow, resultMessage, updateFailed, updateQuestion } from '../src/main/update/text.ts';
 import { UPDATE_PUBLIC_KEYS } from '../src/main/update/keys.ts';
 import { confirmProblem } from '../src/shared/confirm.ts';
 
@@ -394,11 +394,38 @@ test('an update that failed keeps its leftovers and says where the old app is', 
 test('the app menu has Check for Updates… right after About, and it runs the same check as Settings', () => {
   const main = readFileSync('src/main/main.ts', 'utf8');
   assert.match(main, /role: 'about', label: `About \$\{APP_DISPLAY_NAME\}` \},\n\s+\{ label: 'Check for Updates…', click: \(\) => void checkForUpdatesFromMenu\(\) \}/);
-  assert.match(main, /async function checkForUpdatesFromMenu\(\)[\s\S]*await checkForUpdates\(true\);[\s\S]*tell\('Up to date'/);
+  // Every outcome is told in the app's own window (a notice at the bottom of the page was missed), through the pure text in update/text.ts.
+  const fn = /async function checkForUpdatesFromMenu\(\)[\s\S]*?\n\}\n/.exec(main)?.[0] ?? '';
+  assert.match(fn, /await checkForUpdates\(true\);/);
+  assert.match(fn, /askConfirm\(w\)/);
+  assert.match(fn, /kind: 'none'/);
+  assert.match(fn, /kind: 'error'/);
+  assert.match(fn, /kind: 'busy', what: 'checking'/);
+  assert.doesNotMatch(fn, /webContents\.send\('notice'/);
 });
 
 test('a release build pins at least one update key, each listed once', () => {
   assert.ok(UPDATE_PUBLIC_KEYS.length >= 1, 'a build with no pinned key can never install an update');
   assert.equal(new Set(UPDATE_PUBLIC_KEYS).size, UPDATE_PUBLIC_KEYS.length, 'no key listed twice');
   for (const k of UPDATE_PUBLIC_KEYS) assert.match(k, /^[0-9a-f]{64}$/, 'a key is 64 lowercase hex characters');
+});
+
+test('the menu check always answers in a window the person has to close, except when the update question itself should open', () => {
+  const none = menuCheckWindow({ kind: 'none' }, '1.0.0-beta.4')!;
+  assert.equal(none.title, 'You’re up to date');
+  assert.match(none.text, /You have version 1\.0\.0-beta\.4/);
+  assert.deepEqual(none.buttons, [{ label: 'Close', kind: 'primary' }]);
+  assert.equal(none.cancelIndex, 0);
+  // A newer version this copy can install goes straight to the update question.
+  assert.equal(menuCheckWindow({ kind: 'available', version: '1.0.0', canInstall: true }, '1.0.0-beta.4'), null);
+  // One it cannot install says so, instead of saying nothing.
+  const cant = menuCheckWindow({ kind: 'available', version: '1.0.0', canInstall: false }, '1.0.0-beta.4')!;
+  assert.equal(cant.title, 'Version 1.0.0 is available');
+  assert.match(cant.text, /cannot install updates itself/);
+  const off = menuCheckWindow({ kind: 'error', reason: 'offline' }, '1.0.0')!;
+  assert.equal(off.text, 'No internet connection.');
+  assert.equal(off.badge, 'problem');
+  assert.equal(menuCheckWindow({ kind: 'error', reason: 'server' }, '1.0.0')!.text, 'Could not reach the update server. Try again later.');
+  assert.equal(menuCheckWindow({ kind: 'busy', what: 'checking' }, '1.0.0')!.title, 'Already checking for updates');
+  assert.equal(menuCheckWindow({ kind: 'busy', what: 'installing' }, '1.0.0')!.title, 'An update is being installed');
 });

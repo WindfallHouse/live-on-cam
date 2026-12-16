@@ -34,6 +34,7 @@ import { type KeyStore, type LockReason, RECOVERY_SEEN, TOUCH_ID_SETTING, needsT
 import { WrongKeyError, decrypt, encrypt, parseRecoveryKey, writeAtomic } from './vault.ts';
 import { RoomStore, type StoredRoom } from './db.ts';
 import { PictureSaver, SAVED_PICTURE_SIDE } from './savedpics.ts';
+import { pictureAllowed } from './picturehosts.ts';
 import { avatarUrl } from './providers/mfc/index.ts';
 import { installedBrowsers, openInBrowser, setDockMenu, setLiveBadge, systemDefaultBrowser } from './platform/index.ts';
 import { Http } from './providers/http.ts';
@@ -54,7 +55,7 @@ import { checkLatest, type Fetch } from './update/fetch.ts';
 import { downloadVerified, stageApp, type Run } from './update/install.ts';
 import { UPDATE_PUBLIC_KEYS } from './update/keys.ts';
 import { parseResult, swapScript } from './update/swap.ts';
-import { UPDATE_STEPS, resultMessage, updateFailed, updateQuestion } from './update/text.ts';
+import { type MenuCheck, UPDATE_ERROR_TEXT, UPDATE_STEPS, menuCheckWindow, resultMessage, updateFailed, updateQuestion } from './update/text.ts';
 import { progressProblem, type ProgressView } from '../shared/progress.ts';
 import type { UpdateInfo } from './update/release.ts';
 import type { UpdateView } from '../shared/types.ts';
@@ -685,8 +686,24 @@ function refreshDeps(): Omit<Parameters<typeof runRefresh>[0], 'onProgress' | 'o
 /** A check found the performer's own picture: keep it if it is new (whether or not previews are on, while the app is unlocked). */
 function onPicture(roomId: number, url: string): void {
   // Only when the data is encrypted: without the Keychain the list is a plain file, and pictures must never go in one.
-  if (!lock && dbKey !== null) void pictures.consider(roomId, url);
+  if (lock || dbKey === null) return;
+  // Only from a host that belongs to the site the answer came from (audit 2026-12-16, finding 2); the refused host, never the address, goes in the log once.
+  const room = store.get(roomId);
+  if (!room) return;
+  const allowed = pictureAllowed(room.provider, url);
+  if (!allowed.ok) {
+    const label = allowed.host ?? 'an address that is not plain https';
+    const seen = `${room.provider}|${label}`;
+    if (!refusedPictureHosts.has(seen)) {
+      refusedPictureHosts.add(seen);
+      health.note(room.provider, 'warn', `Picture not saved: ${PROVIDER_NAMES[room.provider]} named ${label}, which is not one of its known picture hosts`);
+    }
+    return;
+  }
+  void pictures.consider(roomId, url);
 }
+/** Picture hosts already noted as refused this session, so the log says each once. */
+const refusedPictureHosts = new Set<string>();
 
 const thumbs = new Thumbs({
   http: thumbHttp,
@@ -1334,7 +1351,6 @@ function updateLastChecked(): number | null {
   const n = Number(store?.getSetting('updateLastCheck'));
   return Number.isFinite(n) && n > 0 ? n : null;
 }
-const UPDATE_ERROR_TEXT = { offline: 'No internet connection.', server: 'Could not reach the update server. Try again later.' } as const;
 function updateView(): UpdateView {
   const offer = updateOffer;
   const status = updateBusy ? 'Updating…' : updateChecking ? 'Checking…' : offer ? `Version ${offer.version} is available` : updateError ? UPDATE_ERROR_TEXT[updateError] : updateLastChecked() ? 'Up to date' : 'Not checked yet';
@@ -1354,12 +1370,15 @@ async function checkForUpdates(manual: boolean): Promise<void> {
 /** "Check for Updates…" in the app menu: the same check as Settings > Updates, with a short notice for the answer. */
 async function checkForUpdatesFromMenu(): Promise<void> {
   showWindow();
-  if (updateChecking || updateBusy || !store || !legalOk()) return;
+  if (!store || !legalOk()) return; // the lock screen or the terms are showing
+  // Always answered in the app's own window, which stays until closed (a notice at the bottom of the page was missed in the clean-Mac test, 2026-12-16).
+  const tell = (r: MenuCheck): void => { const w = menuCheckWindow(r, app.getVersion()); if (w) void askConfirm(w); };
+  if (updateBusy) return tell({ kind: 'busy', what: 'installing' });
+  if (updateChecking) return tell({ kind: 'busy', what: 'checking' });
   await checkForUpdates(true);
-  const tell = (title: string, sub: string): void => { if (win && !win.isDestroyed()) win.webContents.send('notice', { title, sub }); };
-  if (updateError) tell('Could not check for updates', UPDATE_ERROR_TEXT[updateError]);
-  else if (updateOffer) tell(`Version ${updateOffer.version} is available`, 'The banner at the top has the details.');
-  else tell('Up to date', `You have version ${app.getVersion()}.`);
+  if (updateError) tell({ kind: 'error', reason: updateError });
+  else if (updateOffer) { if (updateCanInstall()) void installUpdate(); else tell({ kind: 'available', version: updateOffer.version, canInstall: false }); }
+  else tell({ kind: 'none' });
 }
 let updateTimers = false;
 function startUpdateChecks(): void {

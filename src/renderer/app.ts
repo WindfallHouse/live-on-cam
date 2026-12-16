@@ -2,7 +2,7 @@
 import type { SimKind, AddLineResult, Banner, BannerAction, HealthState, ImportResult, KeyRow, LccApi, MuteChoice, ProviderId, RefreshPhase, Room, Settings, Snapshot } from '../shared/types.ts';
 import { isMuted } from '../main/alerts.ts';
 const isMuteChoiceValue = (v: string): v is MuteChoice => v === 'off' || PAUSE_OPTIONS.some((o) => o.id === v);
-import { LOCK_IDLE_STEPS, PAUSE_OPTIONS, PROVIDER_NAMES, SETTING_CHOICES } from '../shared/types.ts';
+import { LOCK_IDLE_STEPS, PAUSE_OPTIONS, PROVIDER_NAMES, SETTING_CHOICES, SITE_DOMAINS } from '../shared/types.ts';
 import { PromptGate } from '../shared/promptgate.ts';
 import { sortByName, sortInactive, sortNotEnabled, sortRecentlyOffline } from './sort.ts';
 import { clock, emptyListHtml, pauseMenuLabel, esc, INACTIVE_TEXT, lastOnlineText, matchesQuery, sinceText } from './format.ts';
@@ -44,10 +44,10 @@ root.innerHTML = `
       <div class="add-head"><h2>Add cams</h2><span>Paste one or more cam links, separated by spaces or line breaks.</span><div class="spacer"></div><button class="secondary" data-action="add">Close</button></div>
       <div class="add-body">
         <div class="add-col">
-          <textarea id="addText" rows="5" spellcheck="false" placeholder="https://chaturbate.com/room_name/\nhttps://www.cam4.com/room_name"></textarea>
+          <textarea id="addText" rows="5" spellcheck="false" placeholder="https://chaturbate.com/cam_name/\nhttps://www.cam4.com/u/cam_name\nhttps://www.myfreecams.com/#cam_name"></textarea>
           <div class="add-actions"><button class="primary" data-action="submitAdd">Add cams</button><span class="kbd">⌘↩</span><div class="spacer"></div><button class="link" data-action="import">Import a list from a file…</button></div>
         </div>
-        <div class="add-col"><div id="addSummary" class="add-summary"></div><div id="addResults" class="add-results"></div></div>
+        <div class="add-col"><div id="addSites" class="add-sites" aria-label="Sites that work"></div><div id="addSummary" class="add-summary"></div><div id="addResults" class="add-results"></div></div>
       </div>
     </section>
     <div class="settings-back" id="settings" hidden>
@@ -103,6 +103,7 @@ const notifNote = document.getElementById('notifNote') as HTMLElement;
 const pauseSelect = document.getElementById('pauseSelect') as HTMLSelectElement;
 const muteSeg = document.getElementById('muteSeg') as HTMLElement;
 const sitesEl = document.getElementById('sites') as HTMLElement;
+const addSitesEl = document.getElementById('addSites') as HTMLElement;
 const touchIdSwitch = document.getElementById('touchIdSwitch') as HTMLButtonElement;
 const touchIdHint = document.getElementById('touchIdHint') as HTMLElement;
 const lockIdleRow = document.getElementById('lockIdleRow') as HTMLElement;
@@ -166,7 +167,13 @@ function renderTimingSelects(settings: Settings): void {
 function setAddOpen(open: boolean): void {
   addOpen = open;
   addEl.hidden = !open;
-  if (open) addText.focus();
+  if (open) {
+    // Reopening starts fresh: the last results go and the "Works with" card comes back.
+    addSitesEl.hidden = false;
+    (document.getElementById('addSummary') as HTMLElement).textContent = '';
+    (document.getElementById('addResults') as HTMLElement).innerHTML = '';
+    addText.focus();
+  }
   render();
 }
 
@@ -183,6 +190,7 @@ async function submitAdd(): Promise<void> {
   if (n('already')) parts.push(`${n('already')} already in your list`);
   const failed = n('not_supported') + n('not_a_room');
   if (failed) parts.push(`${failed} not added`);
+  addSitesEl.hidden = true;
   (document.getElementById('addSummary') as HTMLElement).textContent = parts.join(' · ');
   (document.getElementById('addResults') as HTMLElement).innerHTML = results.map((r) =>
     `<div class="add-row ${r.outcome}"><span class="add-name">${esc(r.name ?? r.input)}</span><span class="add-msg">${OUTCOME_TEXT[r.outcome]}</span></div>`).join('');
@@ -519,9 +527,13 @@ function render(): void {
   pauseSelect.value = m === 'forever' ? 'forever' : timed ? 'running' : 'off';
   // Only sites the app supports are listed; a cam on another site says "Not supported yet" on its own card.
   const supportedHealth = s.health.filter((h) => h.state !== 'unsupported');
+  // The Add panel's "Works with" card: shown beside the box until you add something.
+  setHtml(addSitesEl, supportedHealth.length
+    ? `<h3>Works with</h3>${supportedHealth.map((h) => `<div class="add-site"><span class="sicon">${favicon(h.provider)}</span><b>${esc(PROVIDER_NAMES[h.provider])}</b><span class="add-domain">${esc(SITE_DOMAINS[h.provider])}</span></div>`).join('')}`
+    : '');
   setHtml(sitesEl, supportedHealth.length
     ? supportedHealth.map((h) => `<div class="srow site"><span class="sicon">${favicon(h.provider)}</span><b class="sname">${esc(PROVIDER_NAMES[h.provider])}</b>${h.state === 'waiting' ? '<span class="chip none"></span>' : `<span class="chip ${CHIP_CLASS[h.state]}"><i></i>${HEALTH_LABEL[h.state]}</span>`}<span class="sdetail">${esc(h.detail)}</span><span class="srooms">${h.rooms} cam${h.rooms === 1 ? '' : 's'}</span></div>`).join('')
-    : '<div class="srow"><div class="srow-text"><span class="hint">Add cams to see how each site is doing.</span></div></div>');
+    : '<div class="srow"><div class="srow-text"><span class="hint">No sites to show yet.</span></div></div>');
   if (s.cleanup && !cleanupShown) { cleanupShown = true; showCleanupSheet(s.cleanup); }
   if (!s.cleanup) cleanupShown = false;
   if (siteKeysEl) setHtml(siteKeysEl, s.keys.length

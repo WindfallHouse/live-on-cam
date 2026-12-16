@@ -14,6 +14,10 @@ export const FUSES = {
   [FuseV1Options.EnableNodeCliInspectArguments]: false,
   // Only run the code packed in app.asar, never a loose folder put next to it.
   [FuseV1Options.OnlyLoadAppFromAsar]: true,
+  // Refuse to start if app.asar no longer matches the hash in Info.plist, with that entry tied to the signed framework by
+  // the digest that scripts/asar-digest.mjs writes just before signing (docs/audit-2026-12-16-security.md, finding 1).
+  // Electron skips the check while the digest slot is empty, so every signing path must write it.
+  [FuseV1Options.EnableEmbeddedAsarIntegrityValidation]: true,
 };
 
 /** Flips the fuses in an Electron binary or .app. */

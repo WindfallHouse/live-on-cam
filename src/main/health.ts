@@ -113,7 +113,7 @@ export class Health {
     return out;
   }
 
-  /** One line per site that has rooms or is supported. `ready` says which sites the app can check. */
+  /** One line per site the app can check (even with no rooms), plus any other site that has rooms. `ready` says which sites the app can check. */
   report(roomsPerSite: Partial<Record<ProviderId, number>>, ready: Partial<Record<ProviderId, unknown>>, notReady: Partial<Record<ProviderId, string>>): ProviderHealth[] {
     const now = this.now();
     const out: ProviderHealth[] = [];
@@ -123,7 +123,6 @@ export class Health {
         if (rooms > 0) out.push({ provider, state: 'unsupported', rooms, detail: notReady[provider] ?? 'Not supported yet' });
         continue;
       }
-      if (rooms === 0) continue; // only sites in your list
       const s = this.site(provider);
       let state: HealthState;
       let detail: string;

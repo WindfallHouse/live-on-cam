@@ -6,6 +6,7 @@
 import { lstatSync, readFileSync, readdirSync, readlinkSync, openSync, readSync, closeSync, existsSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { asarHeaderHash, plistIntegrity, sentinelOffsets, slotIsEmpty } from './asar-digest.mjs';
 
 const EXECUTABLE = 'LiveOnCam';
 const BUNDLE_ID = 'app.liveoncam';
@@ -71,7 +72,20 @@ export function packageProblems(app, version, iconPath) {
     const got = plistString(plist, k);
     if (got !== v) add(`Info.plist ${k} is ${got === undefined ? 'missing' : `"${got}"`}, expected "${v}"`);
   }
-  if (!plist.includes('<key>ElectronAsarIntegrity</key>')) add('Info.plist has no ElectronAsarIntegrity');
+  // app.asar must match the hash in Info.plist (the asar integrity fuse checks it at start), and the framework must have
+  // exactly one empty digest slot, which the Mac job fills just before signing (scripts/asar-digest.mjs).
+  try {
+    const entry = plistIntegrity(plist);
+    const asar = join(c, 'Resources', 'app.asar');
+    if (existsSync(asar) && asarHeaderHash(readFileSync(asar)) !== entry.hash) add('app.asar does not match the hash in Info.plist');
+  } catch (e) { add(`Info.plist ElectronAsarIntegrity: ${e instanceof Error ? e.message : String(e)}`); }
+  const framework = join(c, 'Frameworks', 'Electron Framework.framework', 'Versions', 'A', 'Electron Framework');
+  if (existsSync(framework)) {
+    const bin = readFileSync(framework);
+    const at = sentinelOffsets(bin);
+    if (at.length !== 1) add(`Electron Framework has ${at.length} asar digest slots, expected 1`);
+    else if (!slotIsEmpty(bin, at[0])) add('Electron Framework asar digest slot is not empty before signing');
+  }
 
   const binaries = [
     join(c, 'MacOS', EXECUTABLE),

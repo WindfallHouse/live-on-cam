@@ -36,7 +36,7 @@ Intended for adults; you are responsible for following the laws where you live a
 
    ![Privacy & Security with the Open Anyway button](site/shots/install-2.png)
 5. Click **Open** when macOS asks once more. You only do this the first time.
-6. macOS should ask for your authorization (Touch ID or your login password) so the app can add its encryption key to your Keychain. Choose **Always Allow**.
+6. macOS may ask for your authorization (Touch ID or your login password) so the app can add its encryption key to your Keychain. If it does, choose **Always Allow**.
 
    ![The Keychain question; choose Always Allow](site/shots/install-3.png)
 

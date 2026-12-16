@@ -4,17 +4,21 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { isArm64MachO, packageProblems, plistString } from '../scripts/check-mac-package.mjs';
+import { SENTINEL, asarHeaderHash } from '../scripts/asar-digest.mjs';
+import { fakeAsar, integrityPlist } from './helpers/asar.ts';
 
 const VERSION = '9.9.9-beta.1';
 const FRAMEWORKS = ['Electron Framework', 'Mantle', 'ReactiveObjC', 'Squirrel'];
 const HELPERS = ['', ' (GPU)', ' (Plugin)', ' (Renderer)'].map((s) => `Live & On Cam Helper${s}`);
 
-/** A 64-bit Mach-O header for arm64 (or x86_64), as the first bytes of a program. */
-function machO(arm = true): Buffer {
+const ASAR = fakeAsar({ files: { 'package.json': { size: 2, offset: '0' } } });
+
+/** A 64-bit Mach-O header for arm64 (or x86_64), as the first bytes of a program; optionally with an empty digest slot. */
+function machO(arm = true, slot = false): Buffer {
   const b = Buffer.alloc(32);
   b.writeUInt32LE(0xfeedfacf, 0);
   b.writeUInt32LE(arm ? 0x0100000c : 0x01000007, 4);
-  return b;
+  return slot ? Buffer.concat([b, Buffer.alloc(64), SENTINEL, Buffer.alloc(34), Buffer.alloc(16)]) : b;
 }
 
 const PLIST = (over: Record<string, string> = {}) => {
@@ -28,7 +32,7 @@ const PLIST = (over: Record<string, string> = {}) => {
     ...over,
   };
   const body = Object.entries(keys).map(([k, v]) => `    <key>${k}</key>\n    <string>${v}</string>`).join('\n');
-  return `<?xml version="1.0"?>\n<plist version="1.0">\n  <dict>\n${body}\n    <key>ElectronAsarIntegrity</key>\n    <dict></dict>\n  </dict>\n</plist>\n`;
+  return `<?xml version="1.0"?>\n<plist version="1.0">\n  <dict>\n${body}\n${integrityPlist(asarHeaderHash(ASAR))}\n  </dict>\n</plist>\n`;
 };
 
 /** Builds a small fake app that has the shape the packager makes. Returns its path and a clean-up function. */
@@ -45,12 +49,12 @@ function fakeApp() {
   file(join(c, 'MacOS', 'LiveOnCam'), machO(), 0o755);
   for (const f of FRAMEWORKS) {
     const fw = join(c, 'Frameworks', `${f}.framework`);
-    file(join(fw, 'Versions', 'A', f), machO(), 0o755);
+    file(join(fw, 'Versions', 'A', f), machO(true, f === 'Electron Framework'), 0o755);
     symlinkSync('A', join(fw, 'Versions', 'Current'));
     symlinkSync(`Versions/Current/${f}`, join(fw, f));
   }
   for (const h of HELPERS) file(join(c, 'Frameworks', `${h}.app`, 'Contents', 'MacOS', h), machO(), 0o755);
-  file(join(c, 'Resources', 'app.asar'), 'asar');
+  file(join(c, 'Resources', 'app.asar'), ASAR);
   file(join(c, 'Resources', 'LICENSE'), 'MIT');
   file(join(c, 'Resources', 'electron.icns'), 'icon');
   file(join(root, 'icon.icns'), 'icon');
@@ -83,6 +87,25 @@ test('a lost link, a lost permission, the wrong architecture, name, version or i
     assert.match(p, /CFBundleShortVersionString is "0\.0\.1", expected "9\.9\.9-beta\.1"/);
     assert.match(p, /CFBundleIdentifier is "com\.github\.Electron"/);
     assert.match(p, /electron\.icns is not/);
+  } finally {
+    f.done();
+  }
+});
+
+test('an app.asar that does not match Info.plist, or a digest slot that is missing or already used, is caught', () => {
+  const f = fakeApp();
+  try {
+    writeFileSync(join(f.c, 'Resources', 'app.asar'), fakeAsar({ files: { 'evil.js': { size: 1, offset: '0' } } }));
+    const fwBin = join(f.c, 'Frameworks', 'Electron Framework.framework', 'Versions', 'A', 'Electron Framework');
+    const used = machO(true, true);
+    used[used.indexOf(SENTINEL) + SENTINEL.length] = 1;
+    writeFileSync(fwBin, used);
+    let p = packageProblems(f.app, VERSION, f.icon).join('\n');
+    assert.match(p, /app\.asar does not match the hash in Info\.plist/);
+    assert.match(p, /asar digest slot is not empty/);
+    writeFileSync(fwBin, machO());
+    p = packageProblems(f.app, VERSION, f.icon).join('\n');
+    assert.match(p, /Electron Framework has 0 asar digest slots, expected 1/);
   } finally {
     f.done();
   }

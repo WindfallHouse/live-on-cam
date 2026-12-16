@@ -29,10 +29,10 @@ const [appPath] = await packager({
   appCategoryType: 'public.app-category.utilities',
   icon: 'build/icon.icns',
   asar: true,
-  // No asar integrity digest in the Electron Framework binary. The release is packaged on Linux (release.yml, build job),
-  // where the packager cannot write it, so the Mac build does the same and both make the same app. Nothing reads the digest:
-  // it serves the EnableEmbeddedAsarIntegrityValidation fuse, which stays off (scripts/fuses.mjs). Info.plist still carries
-  // ElectronAsarIntegrity, and the signature covers app.asar.
+  // The packager writes no asar integrity digest: it can only on a Mac (it needs codesign afterwards), and the release is
+  // packaged on Linux (release.yml, build job). Every signing path writes it instead, just before signing:
+  // scripts/asar-digest.mjs, called by scripts/ci-sign.sh and dev/install-mac.zsh. The digest serves the
+  // EnableEmbeddedAsarIntegrityValidation fuse (scripts/fuses.mjs). Info.plist carries ElectronAsarIntegrity.
   asarIntegrityDigest: false,
   prune: false,
   // The app is fully bundled by esbuild: only package.json and dist/ go in. No source, tests, probes or data.

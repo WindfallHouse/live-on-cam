@@ -8,6 +8,11 @@
 set -euo pipefail
 app="${1:?Usage: ci-sign.sh <app path>}"
 
+# Electron's asar integrity digest, written into the framework before signing so the signature seals it. Refuses if
+# app.asar no longer matches Info.plist. Node built-ins only (scripts/asar-digest.mjs); needs node on the PATH.
+command -v node >/dev/null || { echo "node is needed to write the asar integrity digest before signing."; exit 1; }
+node "$(dirname "$0")/asar-digest.mjs" write "$app"
+
 # Remove Finder information and extended attributes left by copies; codesign refuses to sign with them present.
 xattr -cr "$app" 2>/dev/null || true
 

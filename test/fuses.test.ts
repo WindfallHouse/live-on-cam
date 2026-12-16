@@ -9,3 +9,7 @@ test('the installed app cannot be started as plain Node, with NODE_OPTIONS or wi
   assert.equal(FUSES[FuseV1Options.EnableNodeCliInspectArguments], false);
   assert.equal(FUSES[FuseV1Options.OnlyLoadAppFromAsar], true);
 });
+
+test('the installed app refuses to start with a changed app.asar (audit 2026-12-16, finding 1)', () => {
+  assert.equal(FUSES[FuseV1Options.EnableEmbeddedAsarIntegrityValidation], true);
+});

@@ -29,6 +29,7 @@ mount="$(mktemp -d)"
 hdiutil attach "release/$fixed" -mountpoint "$mount" -nobrowse -readonly
 trap 'hdiutil detach "$mount" >/dev/null 2>&1 || true' EXIT
 codesign --verify --deep --strict "$mount/Live & On Cam.app"
+node scripts/asar-digest.mjs check "$mount/Live & On Cam.app"
 test -L "$mount/Applications"
 test -f "$mount/.DS_Store"
 ls "$mount"/.background.*

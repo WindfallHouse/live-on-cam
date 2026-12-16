@@ -7,6 +7,17 @@ import type { ProgressView } from './progress.ts';
 export const PROVIDERS = ['chaturbate', 'cam4', 'stripchat', 'camsoda', 'bongacams', 'livejasmin', 'myfreecams'] as const;
 export type ProviderId = (typeof PROVIDERS)[number];
 
+/** The address people paste from, shown in the Add panel's "Works with" line. */
+export const SITE_DOMAINS: Record<ProviderId, string> = {
+  chaturbate: 'chaturbate.com',
+  cam4: 'cam4.com',
+  stripchat: 'stripchat.com',
+  camsoda: 'camsoda.com',
+  bongacams: 'bongacams.com',
+  livejasmin: 'livejasmin.com',
+  myfreecams: 'myfreecams.com',
+};
+
 export const PROVIDER_NAMES: Record<ProviderId, string> = {
   chaturbate: 'Chaturbate',
   cam4: 'CAM4',

@@ -984,6 +984,8 @@ function nextConfirm(): void {
 }
 window.lcc.onConfirm(showConfirm);
 // ---- The progress window (src/shared/progress.ts): drawn again for every change, never dismissed by the person.
+/** Amber warning triangle beside the progress note (owner, 2026-12-17: "draw the eye"). Attributes only: the CSP allows no inline styles. */
+const PG_NOTE_ICON = '<svg class="pg-note-icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 3.2 1.8 20.6h20.4Z" fill="#ff9f0a"/><rect x="11" y="9" width="2" height="6.6" rx="1" fill="#1c1c1e"/><circle cx="12" cy="18" r="1.15" fill="#1c1c1e"/></svg>';
 const PROGRESS_MARK: Record<'done' | 'active' | 'todo', string> = { done: '\u2713', active: '\u2022', todo: '' };
 function showProgress(view: ProgressView | null): void {
   let back = document.getElementById('progressBack');
@@ -997,6 +999,7 @@ function showProgress(view: ProgressView | null): void {
     <div class="cf-text" id="pgText"><p>${esc(view.text)}</p></div>
     <div class="pg-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><i class="pg-fill pg-w${Math.round(pct / 5) * 5}"></i></div>
     <ol class="pg-steps">${steps}</ol>
+    ${view.note ? `<p class="pg-note">${PG_NOTE_ICON}<span>${esc(view.note)}</span></p>` : ''}
   </div>`;
   if (!back) {
     back = document.createElement('div');

@@ -370,5 +370,7 @@ body.blur-thumbs .row:hover .avatar.avpic img, body.blur-thumbs .avatar.avpic:fo
 .pg-steps li.pg-active { color: #f2f2f5; font-weight: 600; }
 .pg-steps li.pg-done { color: #c4c4ca; }
 .pg-mark { width: 16px; text-align: center; }
+.pg-note { display: flex; gap: 10px; align-items: flex-start; margin: 14px 0 0; padding: 10px 12px; border-radius: 10px; background: rgba(255, 159, 10, .1); border: 1px solid rgba(255, 159, 10, .28); font-size: 12px; line-height: 1.45; color: #d8d8de; text-align: left; }
+.pg-note-icon { flex: none; margin-top: 1px; }
 .pg-done .pg-mark { color: #32d74b; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

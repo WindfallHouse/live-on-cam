@@ -49,6 +49,10 @@ export function resultMessage(r: UpdateResult, current: string): { notice: { tit
   return { window: updateFailed(current, `The update could not be finished (${r.why}).`) };
 }
 
+/** Shown in the update's progress window (owner, 2026-12-17): every update between release builds asks once for the Keychain
+ * (the self-signed release has no Apple Team ID, so macOS ties the Keychain item to each build; docs/keychain-prompt-log.md). */
+export const UPDATE_KEYCHAIN_NOTE = 'After the restart, macOS may ask for your login password so the app can open its encryption key in your Keychain. Type it and choose Always Allow. It asks once after each update.';
+
 export const UPDATE_STEPS: Record<'download' | 'check' | 'replace' | 'restart', string> = {
   download: 'Downloading', check: 'Checking the signature', replace: 'Replacing the app', restart: 'Restarting',
 };

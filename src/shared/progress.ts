@@ -11,6 +11,8 @@ export interface ProgressView {
   current: number;
   /** 0 to 1 for the bar of the current step, or null when the length is not known. */
   fraction: number | null;
+  /** An optional small note under the steps, for example what macOS asks after the restart. */
+  note?: string;
 }
 
 export type StepState = 'done' | 'active' | 'todo';
@@ -33,5 +35,6 @@ export function progressProblem(v: ProgressView): string | null {
   if (v.steps.some((s) => typeof s !== 'string' || s.trim() === '')) return 'every step needs a name';
   if (!Number.isInteger(v.current) || v.current < 0 || v.current >= v.steps.length) return 'current is not a step';
   if (v.fraction !== null && !(v.fraction >= 0 && v.fraction <= 1)) return 'fraction is 0 to 1 or null';
+  if (v.note !== undefined && (typeof v.note !== 'string' || v.note.trim() === '')) return 'a note is text';
   return null;
 }

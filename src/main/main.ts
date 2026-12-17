@@ -55,7 +55,7 @@ import { checkLatest, type Fetch } from './update/fetch.ts';
 import { downloadVerified, stageApp, type Run } from './update/install.ts';
 import { UPDATE_PUBLIC_KEYS } from './update/keys.ts';
 import { parseResult, swapScript } from './update/swap.ts';
-import { type MenuCheck, UPDATE_ERROR_TEXT, UPDATE_STEPS, menuCheckWindow, resultMessage, updateFailed, updateQuestion } from './update/text.ts';
+import { type MenuCheck, UPDATE_ERROR_TEXT, UPDATE_KEYCHAIN_NOTE, UPDATE_STEPS, menuCheckWindow, resultMessage, updateFailed, updateQuestion } from './update/text.ts';
 import { progressProblem, type ProgressView } from '../shared/progress.ts';
 import type { UpdateInfo } from './update/release.ts';
 import type { UpdateView } from '../shared/types.ts';
@@ -1447,7 +1447,7 @@ async function installUpdate(): Promise<void> {
   pushSnapshot();
   const steps = [UPDATE_STEPS.download, UPDATE_STEPS.check, UPDATE_STEPS.replace, UPDATE_STEPS.restart];
   const show = (current: number, fraction: number | null, text = `Version ${info.version}. Please leave the app open.`): void =>
-    setProgress({ title: `Updating ${APP_DISPLAY_NAME}`, text, steps, current, fraction });
+    setProgress({ title: `Updating ${APP_DISPLAY_NAME}`, text, steps, current, fraction, note: UPDATE_KEYCHAIN_NOTE });
   let lastDraw = 0;
   const installed = bundlePath(process.execPath);
   let work = '';
@@ -1535,7 +1535,7 @@ function registerIpc(): void {
       if (which === 'progress') {
         // Made-up progress: every step in turn, then it closes. Nothing is downloaded or changed.
         const steps = [UPDATE_STEPS.download, UPDATE_STEPS.check, UPDATE_STEPS.replace, UPDATE_STEPS.restart];
-        const view = (current: number, fraction: number | null): ProgressView => ({ title: `Updating ${APP_DISPLAY_NAME}`, text: 'Version 1.1.0. Please leave the app open.', steps, current, fraction });
+        const view = (current: number, fraction: number | null): ProgressView => ({ title: `Updating ${APP_DISPLAY_NAME}`, text: 'Version 1.1.0. Please leave the app open.', steps, current, fraction, note: UPDATE_KEYCHAIN_NOTE });
         for (let i = 0; i <= 10; i++) { setProgress(view(0, i / 10)); await new Promise((r) => setTimeout(r, 250)); }
         for (const s of [1, 2, 3]) { setProgress(view(s, null)); await new Promise((r) => setTimeout(r, 1000)); }
         setProgress(null);

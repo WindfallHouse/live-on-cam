@@ -50,6 +50,8 @@ Apple's own certificate costs a yearly fee, and this is a free project, so the a
 
 Once a day the app asks GitHub which version is newest (it sends nothing about you or your cams; Settings > Updates can turn this off). If a newer version exists, a banner says so. Nothing installs until you press **Update**. The app then downloads the new version, checks its checksum and signature, replaces itself and restarts. If the new version does not start, the old one is put back.
 
+After the restart, macOS asks once for your login password so the updated app can open its encryption key in your Keychain. Type it and choose **Always Allow**. This happens once after each update, not on every launch: the app is signed without a paid Apple developer account, so macOS treats each new version as a new app for the Keychain. The update window says so while it downloads.
+
 ### Uninstall
 
 Use **Uninstall Live & On Cam** in the app menu. It asks whether to remove only the app (your cams and settings stay on your Mac) or the app and its data. Cam lists you exported are never touched. Dragging the app to the Trash also works and leaves the data.

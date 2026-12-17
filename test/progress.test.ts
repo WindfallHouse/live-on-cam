@@ -38,3 +38,13 @@ test('wiring: the update shows every step, closes the window on failure, and the
   const css = readFileSync('src/renderer/styles.css', 'utf8');
   for (let n = 0; n <= 100; n += 5) assert.match(css, new RegExp(`\\.pg-w${n}\\{width:${n}%\\}`));
 });
+
+test('a note is optional text; the update window carries the Keychain note (owner, 2026-12-17)', () => {
+  assert.equal(progressProblem(v({ note: 'macOS may ask once.' })), null);
+  assert.equal(progressProblem(v({ note: '  ' })), 'a note is text');
+  const main = readFileSync('src/main/main.ts', 'utf8');
+  assert.match(main, /setProgress\(\{ title: `Updating \$\{APP_DISPLAY_NAME\}`, text, steps, current, fraction, note: UPDATE_KEYCHAIN_NOTE \}\)/);
+  const text = readFileSync('src/main/update/text.ts', 'utf8');
+  assert.match(text, /UPDATE_KEYCHAIN_NOTE = '[^']*Always Allow[^']*once after each update/);
+  assert.match(readFileSync('src/renderer/app.ts', 'utf8'), /<p class="pg-note">\$\{PG_NOTE_ICON\}<span>\$\{esc\(view\.note\)\}<\/span><\/p>/);
+});

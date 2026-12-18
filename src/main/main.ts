@@ -687,7 +687,7 @@ function refreshDeps(): Omit<Parameters<typeof runRefresh>[0], 'onProgress' | 'o
 function onPicture(roomId: number, url: string): void {
   // Only when the data is encrypted: without the Keychain the list is a plain file, and pictures must never go in one.
   if (lock || dbKey === null) return;
-  // Only from a host that belongs to the site the answer came from (audit 2026-12-16, finding 2); the refused host, never the address, goes in the log once.
+  // Only from a host that belongs to the site the answer came from; the refused host, never the address, goes in the log once.
   const room = store.get(roomId);
   if (!room) return;
   const allowed = pictureAllowed(room.provider, url);
@@ -1164,8 +1164,8 @@ function glyph(name: TrayGlyph): Electron.NativeImage {
     img = nativeImage.createEmpty();
     img.addRepresentation({ scaleFactor: 1, dataURL: TRAY_GLYPHS[name].x1 });
     img.addRepresentation({ scaleFactor: 2, dataURL: TRAY_GLYPHS[name].x2 });
-    // Black glyphs are templates, so macOS draws them white on a dark menu bar. Amber ones keep their colour.
-    img.setTemplateImage(!name.startsWith('muted'));
+    // Black glyphs are templates, so macOS draws them white on a dark menu bar.
+    img.setTemplateImage(true);
     glyphCache.set(name, img);
   }
   return img;
@@ -1301,7 +1301,7 @@ async function offerMoveToApplications(): Promise<void> {
 }
 
 /**
- * "Uninstall Live & On Cam…" in the app menu (slice 6): one question, then the app (and, if asked, the data, backups, preferences
+ * "Uninstall Live & On Cam…" in the app menu: one question, then the app (and, if asked, the data, backups, preferences
  * and the Keychain key) is removed and the app quits. Only an installed app does this: a developer build never trashes itself.
  */
 let uninstalling = false;
@@ -1331,7 +1331,7 @@ async function uninstallApp(): Promise<void> {
   app.exit(0);
 }
 
-// ---- Updates (slice 8). The check asks GitHub once a day and sends nothing about the person. Nothing installs until
+// ---- Updates. The check asks GitHub once a day and sends nothing about the person. Nothing installs until
 // the person presses Update; every download is checked against the pinned update key before anything is opened.
 const UPDATE_EVERY_MS = 24 * 60 * 60 * 1000;
 let updateOffer: UpdateInfo | null = null;
@@ -1345,7 +1345,12 @@ const updateRunner: Run = (cmd, args) => new Promise((resolve, reject) => {
   });
 });
 function updateCanInstall(): boolean {
-  return app.isPackaged && process.platform === 'darwin' && UPDATE_PUBLIC_KEYS.length > 0 && process.arch === 'arm64' && !process.env.LCC_DATA_DIR;
+  if (!(app.isPackaged && process.platform === 'darwin' && UPDATE_PUBLIC_KEYS.length > 0 && process.arch === 'arm64' && !process.env.LCC_DATA_DIR)) return false;
+  // The swap replaces the app in its folder, so that folder must be writable by this account: not for a standard (non-admin)
+  // account in /Applications, nor for a copy macOS runs from a read-only place because it was opened without being moved.
+  const installed = bundlePath(process.execPath);
+  if (!installed || !installed.endsWith('.app')) return false;
+  try { accessSync(dirname(installed), fsConstants.W_OK); return true; } catch { return false; }
 }
 function updateLastChecked(): number | null {
   const n = Number(store?.getSetting('updateLastCheck'));
@@ -1353,7 +1358,7 @@ function updateLastChecked(): number | null {
 }
 function updateView(): UpdateView {
   const offer = updateOffer;
-  const status = updateBusy ? 'Updating…' : updateChecking ? 'Checking…' : offer ? `Version ${offer.version} is available` : updateError ? UPDATE_ERROR_TEXT[updateError] : updateLastChecked() ? 'Up to date' : 'Not checked yet';
+  const status = updateBusy ? 'Updating…' : updateChecking ? 'Checking…' : offer ? `Version ${offer.version} is available${updateCanInstall() ? '' : '. Download it from the release page'}` : updateError ? UPDATE_ERROR_TEXT[updateError] : updateLastChecked() ? 'Up to date' : 'Not checked yet';
   return { available: offer ? { version: offer.version } : null, lastCheckedAt: updateLastChecked(), status, busy: updateChecking || updateBusy, canInstall: updateCanInstall() };
 }
 async function checkForUpdates(manual: boolean): Promise<void> {
@@ -1664,7 +1669,9 @@ function registerIpc(): void {
     }
     pushSnapshot();
   });
-  handle('update:check', () => checkForUpdates(true));
+  // Settings > Updates > Check now: like the app menu's check, an update found by this check goes straight to the install question
+  // (not after a failed check, even if an earlier one found a version).
+  handle('update:check', async () => { await checkForUpdates(true); if (updateError === null && updateOffer && updateCanInstall()) await installUpdate(); });
   handle('banner:showHidden', () => { bannerBoard.showAll(); pushSnapshot(); });
   handle('banner:action', (idArg, actionArg) => {
     const id = String(idArg);
@@ -1850,7 +1857,7 @@ function onMfcModel(info: ModelInfo): void {
 
 const mfcClient = new MfcClient({
   fetchText: async (url) => {
-    // A time limit, so a request that never answers cannot hold up every check (audit finding 4).
+    // A time limit, so a request that never answers cannot hold up every check.
     const res = await net.fetch(url, { signal: AbortSignal.timeout(15_000) });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return res.text();

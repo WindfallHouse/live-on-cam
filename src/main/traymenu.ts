@@ -66,11 +66,13 @@ export function trayView(input: TrayInput): TrayView {
   const { live, now } = input;
   const muted = isMuted(input.mutedUntil, now);
   const n = live.length;
-  const glyph: TrayGlyph = muted ? (input.problem ? 'mutedProblem' : 'muted') : input.problem ? 'problem' : n > 0 ? 'normal' : 'dim';
+  // Two glyphs only: the ampersand with the tally dot while cams are live, dimmed without it when nobody is.
+  // A pause and a site problem show in the tooltip and the menu, not in the glyph.
+  const glyph: TrayGlyph = n > 0 ? 'live' : 'dim';
   const items: TrayItem[] = [];
   if (n > 0) {
     items.push({ type: 'header', label: `Live now, ${n} cam${n === 1 ? '' : 's'}` });
-    // Longest online last, like the mockup.
+    // Longest online last.
     const sorted = [...live].sort((a, b) => (b.liveSince ?? 0) - (a.liveSince ?? 0));
     for (const r of sorted.slice(0, TRAY_ROWS)) {
       items.push({

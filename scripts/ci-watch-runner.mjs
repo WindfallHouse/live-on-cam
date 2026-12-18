@@ -6,7 +6,7 @@
 // Runs come in rounds of ROUND_SIZE (one per image). For a release run, a round that gets no Mac is followed by round B
 // 30 minutes later, then by the half-hourly scheduled rounds (scripts/ci-release-retry.mjs, owner 2026-12-16). Nothing starts more than 24 hours after the first run for the tag.
 // GitHub cancels a Mac job that gets no runner after about 15 minutes; in our runs every job that got one got it within 5 seconds
-// (docs/SPEC.md, 2026-12-15), so waiting longer than a few minutes only loses time.
+// (checked 2026-12-15), so waiting longer than a few minutes only loses time.
 // Reads only from the environment: GITHUB_TOKEN, GITHUB_REPOSITORY, GITHUB_RUN_ID, GITHUB_RUN_ATTEMPT, GITHUB_REF, GITHUB_API_URL,
 // GITHUB_STEP_SUMMARY, RUNNER_IMAGE, TRY (run 1 to 3 in this round), ROUND (A, B, C or fixed), RELEASE ("true" for a tag run).
 // Node built-ins only: this job holds a token that may cancel and start runs, so nothing from npm runs here.

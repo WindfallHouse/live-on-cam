@@ -1,4 +1,4 @@
-// CAM4, using the public profile endpoint confirmed in step 0a (docs/feasibility-0a.md).
+// CAM4, using its public profile endpoint (no key needed).
 // It answers live, offline or not found. It has no private, password or region states.
 import type { Provider } from './types.ts';
 import { ProviderError } from './types.ts';

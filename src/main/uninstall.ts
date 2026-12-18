@@ -1,4 +1,4 @@
-// Native uninstall (slice 6; mockup: Lifecycle board, section 3). Plans exactly what to remove, then removes it.
+// Native uninstall. Plans exactly what to remove, then removes it.
 // Ported from dev/uninstall-mac.zsh, which stays as the owner's developer tool. Safety rules, all tested:
 //  - only exact, known paths; never a wildcard over a folder the app does not own;
 //  - in a data folder the person moved, and in a backup folder the person chose, only the app's own files by name;

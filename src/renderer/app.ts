@@ -13,6 +13,7 @@ import { overallPercent, stepStates, type ProgressView } from '../shared/progres
 import { BROWSER_SYSTEM, browserByName, canGoPrivate, supportedBrowser } from '../shared/browsers.ts';
 import { showAccelerator } from '../shared/privacy.ts';
 import { APP_DISPLAY_NAME } from '../shared/appname.ts';
+import { updateButton } from '../shared/updatebutton.ts';
 import { AFFILIATE_NOTE, LEGAL_INTRO, LEGAL_STATEMENTS, TERMS_STATEMENT, TERMS_TEXT, USES_AFFILIATE_LINKS } from '../shared/legal.ts';
 
 declare global {
@@ -479,7 +480,7 @@ function render(): void {
   const byPanel = (id: PanelId) => all.filter((r) => panelOf(r) === id);
   const offline = sortRecentlyOffline(byPanel('offline'));
 
-  // Provider pills count live rooms, like the mockup.
+  // Provider pills count live rooms.
   const counts = new Map<ProviderId, number>();
   for (const r of allLive) counts.set(r.provider, (counts.get(r.provider) ?? 0) + 1);
   if (filter !== 'all' && !counts.has(filter)) filter = 'all';
@@ -552,7 +553,10 @@ function render(): void {
   recoveryBtn.hidden = !sec.encrypted;
   versionValue.textContent = s.system.version;
   updateStatus.textContent = s.update.status;
-  checkUpdatesBtn.disabled = s.update.busy;
+  const ub = updateButton(s.update);
+  checkUpdatesBtn.textContent = ub.label;
+  checkUpdatesBtn.dataset.action = ub.action;
+  checkUpdatesBtn.disabled = ub.disabled;
   legalHint.textContent = `You confirmed that adult content is legal where you live and that you are of legal age, your responsibility, and the terms of use${s.legalAcceptedAt ? ` on ${dateText(s.legalAcceptedAt)}` : ''}.`;
   renderLegal(s.legalAcceptedAt);
   dataHint.textContent = s.system.dataFolder;
@@ -751,6 +755,7 @@ document.addEventListener('click', (e) => {
   else if (d.action === 'restore') void restore();
   else if (d.action === 'exportList') void window.lcc.exportRoomList();
   else if (d.action === 'checkUpdates') void window.lcc.checkForUpdates();
+  else if (d.action === 'installUpdate') void window.lcc.bannerAction('update', 'update');
   else if (d.action === 'diagnosticsCopy') void window.lcc.copyDiagnostics().then((ok) => ok && toast('Diagnostics copied', 'Cam names, links and folder paths were left out.'));
   else if (d.action === 'diagnostics') void window.lcc.exportDiagnostics().then((ok) => ok && toast('Diagnostics saved', 'Cam names, links and folder paths were left out.'));
   else if (d.action === 'import') void window.lcc.importRoomList().then((r) => r && showImport(r));

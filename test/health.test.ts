@@ -82,7 +82,7 @@ test('menu bar: glyph, count and list', () => {
   const now = 10_000_000;
   const live = Array.from({ length: 10 }, (_, i) => ({ id: i + 1, username: `r${i + 1}`, provider: 'chaturbate' as const, liveSince: now - (i + 1) * 60_000, liveSinceExact: false, notify: i === 0 }));
   const v = trayView({ live, now, mutedUntil: null, problem: false, nextAt: null });
-  assert.equal(v.glyph, 'normal');
+  assert.equal(v.glyph, 'live');
   assert.equal(v.title, '10');
   const rooms = v.items.filter((i) => i.type === 'room');
   assert.equal(rooms.length, TRAY_ROWS);
@@ -90,7 +90,7 @@ test('menu bar: glyph, count and list', () => {
   assert.ok(v.items.some((i) => i.type === 'item' && i.label === 'Show all 10'));
 
   const empty = trayView({ live: [], now, mutedUntil: 'forever', problem: true, nextAt: null });
-  assert.equal(empty.glyph, 'mutedProblem');
+  assert.equal(empty.glyph, 'dim'); // a pause and a problem change the menu and tooltip, never the glyph
   assert.equal(empty.title, '');
   assert.ok(empty.items.some((i) => i.type === 'header' && i.label === 'Nobody is live right now'));
   assert.ok(empty.items.some((i) => i.type === 'item' && i.label.startsWith('Resume notifications')));
@@ -141,4 +141,15 @@ test('site states are named Connected, Slowed down and Not connected, each with 
   assert.equal(h.report({ cam4: 1 }, ready, {}).find((x) => x.provider === 'cam4')?.detail, 'Asked us to slow down at 17:57. Checking more slowly for 15 minutes.');
   for (let i = 0; i < FAILING_AFTER; i++) h.record('chaturbate', { ok: false, rateLimited: false, message: 'Not answering' });
   assert.equal(h.report({ chaturbate: 1 }, ready, {})[0]?.detail, 'Not answering (since 17:57)');
+});
+
+test('the menu bar has two glyphs; a pause and a problem show only in the tooltip', async () => {
+  const { TRAY_GLYPHS } = await import('../src/main/trayicons.ts');
+  assert.deepEqual(Object.keys(TRAY_GLYPHS).sort(), ['dim', 'live']);
+  const now = 10_000_000;
+  const live = [{ id: 1, username: 'r1', provider: 'chaturbate' as const, liveSince: now - 60_000, liveSinceExact: false, notify: false }];
+  const v = trayView({ live, now, mutedUntil: 'forever', problem: true, nextAt: null });
+  assert.equal(v.glyph, 'live');
+  assert.match(v.tooltip, /notifications paused/);
+  assert.match(v.tooltip, /needs attention/);
 });

@@ -1,4 +1,4 @@
-// Chaturbate, using the public room endpoints confirmed in step 0a (docs/feasibility-0a.md).
+// Chaturbate, using its public room endpoints (no key needed).
 import type { CheckContext, CheckResult, Provider } from './types.ts';
 import { ProviderError } from './types.ts';
 

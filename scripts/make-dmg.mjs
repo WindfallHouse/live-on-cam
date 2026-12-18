@@ -2,7 +2,7 @@
 // picture (headline, arrow, first-open line) and fixed icon positions, so the person drags one onto the other.
 //   node scripts/make-dmg.mjs "<path to Live & On Cam.app>" <output.dmg>
 // macOS only (dmgbuild calls hdiutil, ditto and tiffutil, which are part of macOS). The window picture is build/dmg-background.png
-// with build/dmg-background@2x.png beside it; the layout is scripts/dmg-settings.py (mockup docs/mockups/DmgWindow.dc.html).
+// with build/dmg-background@2x.png beside it; the layout is scripts/dmg-settings.py.
 // dmgbuild and its two helpers are installed into a throwaway Python environment from scripts/dmg-requirements.txt, pinned by
 // version and file hash, wheels only, so nothing outside those three files is fetched and no install script runs.
 import { execFileSync } from 'node:child_process';

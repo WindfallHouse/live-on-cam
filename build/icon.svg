@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-  <!-- Live &amp; On Cam app icon: ink tile, off-white Lora italic ampersand (outline from docs/mockups/fonts/amp-lora-italic.svg, SIL OFL 1.1),
-       red tally light. Chosen 2026-12-11 (docs/SPEC.md 8d). macOS grid: 824 px tile on a 1024 canvas. Rebuild icns with scripts/make-icon.py. -->
+  <!-- Live &amp; On Cam app icon: ink tile, off-white Lora italic ampersand (outline of the Lora italic ampersand, SIL OFL 1.1),
+       red tally light. Chosen 2026-12-11. macOS grid: 824 px tile on a 1024 canvas. Rebuild icns with scripts/make-icon.py. -->
   <defs>
     <radialGradient id="glow"><stop offset="0" stop-color="#dc1233" stop-opacity=".55"/><stop offset="1" stop-color="#dc1233" stop-opacity="0"/></radialGradient>
     <filter id="shadow" x="-10%" y="-10%" width="120%" height="130%"><feDropShadow dx="0" dy="10" stdDeviation="14" flood-color="#000" flood-opacity=".28"/></filter>

@@ -1,6 +1,6 @@
 // Electron "fuses": switches baked into the app's own Electron binary at packaging time. These close the ways another
 // program could start the installed app as plain Node or with a debugger attached, and so act as the app (and use its
-// Keychain access) without going through Touch ID. Audit finding 2 (docs/audit-2026-12-07.md).
+// Keychain access) without going through Touch ID.
 // Pure JavaScript (@electron/fuses); applied before signing, so the signature covers the changed binary.
 import { FuseV1Options, FuseVersion, flipFuses, getCurrentFuseWire } from '@electron/fuses';
 
@@ -15,7 +15,7 @@ export const FUSES = {
   // Only run the code packed in app.asar, never a loose folder put next to it.
   [FuseV1Options.OnlyLoadAppFromAsar]: true,
   // Refuse to start if app.asar no longer matches the hash in Info.plist, with that entry tied to the signed framework by
-  // the digest that scripts/asar-digest.mjs writes just before signing (docs/audit-2026-12-16-security.md, finding 1).
+  // the digest that scripts/asar-digest.mjs writes just before signing.
   // Electron skips the check while the digest slot is empty, so every signing path must write it.
   [FuseV1Options.EnableEmbeddedAsarIntegrityValidation]: true,
 };

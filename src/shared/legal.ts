@@ -1,8 +1,7 @@
 import { APP_DISPLAY_NAME } from './appname.ts';
 
 /**
- * First-run confirmation, drafted from the mockup (docs/mockups/FirstRun.dc.html). The wording is the project owner’s own
- * (no lawyer review is planned); see docs/SPEC.md.
+ * First-run confirmation. The wording is the project owner’s own (no lawyer review is planned).
  *
  * Raise LEGAL_VERSION whenever the wording changes in a way that needs a new confirmation:
  * everyone is then asked once more.

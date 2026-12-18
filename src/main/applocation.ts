@@ -1,4 +1,4 @@
-// Where the running app lives, and the "Move to Applications?" question (slice 5; mockup: Lifecycle board, section 1).
+// Where the running app lives, and the "Move to Applications?" question.
 // Pure, so the wording and the rules are tested without a Mac. main.ts asks Electron whether the app is in an Applications
 // folder (app.isInApplicationsFolder) and uses this only to word the question and to pick Move or Copy.
 import { basename, dirname, join, sep } from 'node:path';

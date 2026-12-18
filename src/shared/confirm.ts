@@ -1,5 +1,5 @@
 // The app's own confirmation window (owner, 2026-12-12): icon, title, text, buttons. Used by every install, update and uninstall
-// question, and by Delete, Restore and Start over as they move over from macOS's standard alert. Mockup: docs/mockups/Lifecycle.dc.html.
+// question, and by Delete, Restore and Start over as they move over from macOS's standard alert.
 // The main process asks (ConfirmBroker.ask) and waits; the page draws the window and answers with the index of the button clicked.
 // This file is pure, so the rules are tested without a window.
 

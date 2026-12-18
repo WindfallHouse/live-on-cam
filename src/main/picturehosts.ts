@@ -1,6 +1,6 @@
 // Which addresses a site may name for a performer's own picture. A check answer from a site is data from outside: it
-// could name any address, and fetching it shows this Mac's IP address and the time to whoever runs that host
-// (docs/audit-2026-12-16-security.md, finding 2). So a picture address is fetched only when it is https, plain (no
+// could name any address, and fetching it shows this Mac's IP address and the time to whoever runs that host.
+// So a picture address is fetched only when it is https, plain (no
 // login part, no port, not an IP number) and on a host that belongs to the site it came from.
 import type { ProviderId } from '../shared/types.ts';
 

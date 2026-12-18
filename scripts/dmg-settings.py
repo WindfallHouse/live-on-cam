@@ -1,4 +1,4 @@
-# dmgbuild settings for the disk image window (spec 8d, slice 5; mockup docs/mockups/DmgWindow.dc.html).
+# dmgbuild settings for the disk image window.
 # Used by scripts/make-dmg.mjs:  dmgbuild -s scripts/dmg-settings.py -D app=<Live & On Cam.app> -D background=<png> "Live & On Cam" <out.dmg>
 # The picture is 660 x 400 points; the window is 660 x 432 because the title bar is inside that height. The picture holds the headline, the arrow and the first-open line;
 # the two icons and their names are Finder's, 128 points, centred at (180, 194) and (480, 194).

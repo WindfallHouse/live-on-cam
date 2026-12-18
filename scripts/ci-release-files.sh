@@ -4,7 +4,7 @@
 # Checks the signature, makes the disk image, checks the app inside it, then writes release/SHA256SUMS.
 # A hand run keeps one disk image (smaller download); a tag run keeps both names (the fixed one is the permanent latest link).
 # Uses only macOS tools, Node's built-in modules and the hash-pinned disk image packages, never anything from npm,
-# because a tag run calls it in the signing job (docs/audit-2026-12-12-release.md, finding 1).
+# because a tag run calls it in the signing job.
 # Reads SIGNED and RUNNER_IMAGE from the environment for the run summary.
 set -euo pipefail
 app="${1:?Usage: ci-release-files.sh <app path> hand|tag}"

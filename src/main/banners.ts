@@ -54,7 +54,7 @@ export function computeBanners(i: BannerInput): Banner[] {
       text: `Version ${i.update.version} is available. You have ${i.update.current}.${i.update.canInstall ? '' : ' Get it from the release page.'}`,
       actions: i.update.canInstall ? ['whats_new', 'update'] : ['whats_new'],
       details: [
-        { label: 'What happens', value: i.update.canInstall ? 'Nothing installs until you press Update. The app then downloads the new version, checks it, replaces itself and restarts. Your cams and settings stay.' : 'This copy of the app cannot update itself (it is not an installed release build), so What\u2019s new opens the release page, where the new version can be downloaded.' },
+        { label: 'What happens', value: i.update.canInstall ? 'Nothing installs until you press Update. The app then downloads the new version, checks it, replaces itself and restarts. Your cams and settings stay.' : 'This copy of the app cannot replace itself (a developer build, or a folder this Mac account cannot change), so What\u2019s new opens the release page, where the new version can be downloaded.' },
         { label: 'Not now', value: 'Close this message. It comes back for the next version.' },
       ],
     });

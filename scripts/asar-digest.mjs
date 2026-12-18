@@ -2,7 +2,7 @@
 //   node scripts/asar-digest.mjs write "<path to Live & On Cam.app>"
 //   node scripts/asar-digest.mjs check "<path to Live & On Cam.app>"
 //
-// Why (docs/audit-2026-12-16-security.md, finding 1): with the EnableEmbeddedAsarIntegrityValidation fuse on
+// Why: with the EnableEmbeddedAsarIntegrityValidation fuse on
 // (scripts/fuses.mjs), Electron refuses to start if app.asar no longer matches the hash in Info.plist, and the digest
 // written here ties that Info.plist entry to the signed framework binary, so changing both does not get past it either.
 // Electron skips the check when the digest slot is empty, so the slot must be written.

@@ -1,4 +1,4 @@
-/* Live & On Cam, dark theme, following the mockups in docs/mockups/. */
+/* Live & On Cam, dark theme. */
 :root {
   --bg: #1c1c1e;
   --bar: #1f1f22;
@@ -171,7 +171,7 @@ img { display: block; }
 .add-row.already .add-msg { color: #64b5ff; }
 .add-row.not_supported .add-msg, .add-row.not_a_room .add-msg { color: #ff6961; }
 
-/* Settings: a window over the page, grouped cards (see docs/mockups/Settings.dc.html) */
+/* Settings: a window over the page, grouped cards */
 .icon-btn.active-plain { background: rgba(255, 255, 255, .2); }
 .settings-back { position: fixed; inset: 0; z-index: 35; background: rgba(0, 0, 0, .5); display: flex; align-items: flex-start; justify-content: center; padding: 44px 20px 28px; }
 .settings-win { width: 760px; max-width: 100%; max-height: 100%; display: flex; flex-direction: column; border-radius: 14px; overflow: hidden; background: var(--bg); border: 1px solid rgba(255, 255, 255, .14); box-shadow: 0 40px 90px rgba(0, 0, 0, .55), 0 0 0 .5px rgba(0, 0, 0, .6); }
@@ -313,7 +313,7 @@ body.blur-away > * { filter: blur(26px); pointer-events: none; transition: filte
 /* The mute choices sit apart, wrapping on a narrow window. */
 .seg { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 
-/* The app's own confirmation window (src/shared/confirm.ts; mockup: Lifecycle board): centred, app icon on top, equal buttons. */
+/* The app's own confirmation window (src/shared/confirm.ts): centred, app icon on top, equal buttons. */
 .sheet-back.cf-back { z-index: 100; } /* above the first-run screen and the lock card, which a question can arrive over */
 .sheet.cf-card { width: min(380px, calc(100vw - 40px)); padding: 24px 24px 20px; text-align: center; }
 .cf-icon { position: relative; width: 56px; height: 56px; margin: 0 auto 14px; }

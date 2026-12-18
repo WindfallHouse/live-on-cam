@@ -421,7 +421,7 @@ test('the menu check always answers in a window the person has to close, except 
   // One it cannot install says so, instead of saying nothing.
   const cant = menuCheckWindow({ kind: 'available', version: '1.0.0', canInstall: false }, '1.0.0-beta.4')!;
   assert.equal(cant.title, 'Version 1.0.0 is available');
-  assert.match(cant.text, /cannot install updates itself/);
+  assert.match(cant.text, /cannot replace itself/);
   const off = menuCheckWindow({ kind: 'error', reason: 'offline' }, '1.0.0')!;
   assert.equal(off.text, 'No internet connection.');
   assert.equal(off.badge, 'problem');

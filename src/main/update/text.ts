@@ -1,4 +1,4 @@
-// The words of the update windows and notices (pure, so the tests can check them against the mockup).
+// The words of the update windows and notices (pure, so the tests can check them).
 import type { ConfirmRequest } from '../../shared/confirm.ts';
 import type { UpdateResult } from './swap.ts';
 
@@ -33,7 +33,7 @@ export function menuCheckWindow(r: MenuCheck, current: string): ConfirmRequest |
   switch (r.kind) {
     case 'none': return { title: 'You’re up to date', text: `You have version ${current}, the latest one.`, buttons: close, defaultIndex: 0, cancelIndex: 0 };
     case 'available':
-      return r.canInstall ? null : { title: `Version ${r.version} is available`, text: `You have ${current}. This copy cannot install updates itself. Download the new version from the project’s releases page.`, buttons: close, defaultIndex: 0, cancelIndex: 0 };
+      return r.canInstall ? null : { title: `Version ${r.version} is available`, text: `You have ${current}. This copy cannot replace itself (a developer build, or a folder this Mac account cannot change). Download the new version from the project’s releases page.`, buttons: close, defaultIndex: 0, cancelIndex: 0 };
     case 'error': return { title: 'Could not check for updates', text: UPDATE_ERROR_TEXT[r.reason], buttons: close, defaultIndex: 0, cancelIndex: 0, badge: 'problem' };
     case 'busy': return { title: r.what === 'installing' ? 'An update is being installed' : 'Already checking for updates', text: r.what === 'installing' ? 'Please leave the app open.' : 'The answer shows in Settings > Updates.', buttons: close, defaultIndex: 0, cancelIndex: 0 };
   }
@@ -50,7 +50,7 @@ export function resultMessage(r: UpdateResult, current: string): { notice: { tit
 }
 
 /** Shown in the update's progress window (owner, 2026-12-17): every update between release builds asks once for the Keychain
- * (the self-signed release has no Apple Team ID, so macOS ties the Keychain item to each build; docs/keychain-prompt-log.md). */
+ * (the self-signed release has no Apple Team ID, so macOS ties the Keychain item to each build). */
 export const UPDATE_KEYCHAIN_NOTE = 'After the restart, macOS may ask for your login password so the app can open its encryption key in your Keychain. Type it and choose Always Allow. It asks once after each update.';
 
 export const UPDATE_STEPS: Record<'download' | 'check' | 'replace' | 'restart', string> = {

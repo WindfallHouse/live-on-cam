@@ -1,5 +1,5 @@
-# The disk image maker and the two packages it needs, pinned to exact versions and file hashes (security audit gate,
-# docs/design-release-3-4.md). Pure Python wheels only (no install scripts run). Used by scripts/make-dmg.mjs:
+# The disk image maker and the two packages it needs, pinned to exact versions and file hashes (a security gate:
+# nothing unpinned is installed). Pure Python wheels only (no install scripts run). Used by scripts/make-dmg.mjs:
 #   pip install --require-hashes --only-binary=:all: -r scripts/dmg-requirements.txt
 # To update: pick new versions on pypi.org, copy the wheel's SHA256 from the "Download files" page, and test a hand run.
 dmgbuild==2.0.0 \

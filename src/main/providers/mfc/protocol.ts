@@ -1,5 +1,5 @@
 // MyFreeCams chat protocol: the small part we need. Reference: MFCAuto (MIT, github.com/Damianonymous/MFCAuto),
-// confirmed by the MFC check on 2026-12-04 (docs/feasibility-0a.md).
+// confirmed against the live service on 2026-12-04.
 import type { CheckResult } from '../types.ts';
 
 export const FC = { NULL: 0, LOGIN: 1, SESSIONSTATE: 20, USERNAMELOOKUP: 10 } as const;

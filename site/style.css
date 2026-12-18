@@ -69,6 +69,9 @@ dialog .cols{display:grid;grid-template-columns:1fr 1fr;gap:40px;margin-top:40px
 .steps li:last-child{border-bottom:1px solid rgba(24,22,18,.18)}
 .steps li::before{content:counter(s);font-family:"IBM Plex Mono",monospace;font-size:13px;letter-spacing:.1em;color:var(--mute);position:absolute;left:0;top:16px;margin-top:6px}
 .pics img{display:block;width:100%;height:auto;border:1px solid rgba(24,22,18,.3);border-radius:10px;margin-bottom:16px}
+/* the two dialog pictures are cropped to the dialog, so they show at the width that keeps the dialog as large as in the full screenshot (440 of 800 and 760 of 800 pixels) */
+.pics img.crop-a{width:55%}
+.pics img.crop-b{width:95%}
 dialog .why{margin:24px 0 0;font-size:15px;color:#4a453c;max-width:760px}
 /* phone and narrow windows: one column, like the 390 px mockup */
 @media (max-width:900px){

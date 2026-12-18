@@ -1,4 +1,4 @@
-// The app's own progress window (owner, 2026-12-12; mockup docs/mockups/Lifecycle.dc.html "Updating"): the app icon, a title,
+// The app's own progress window (owner, 2026-12-12): the app icon, a title,
 // one line of text, a bar and a short list of steps. It has no buttons: it cannot be dismissed, and it closes when the work
 // ends (a failure then opens the usual confirmation window). Pure, so the rules are tested without a window.
 

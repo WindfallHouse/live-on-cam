@@ -1,7 +1,6 @@
 name: Pages
 # Publishes the one-page site (site/) to GitHub Pages. Runs when site/ changes on main, or by hand. It installs and runs
-# nothing from the project: it only copies the static files. Needs Settings > Pages > Source: GitHub Actions (owner's step,
-# docs/release-setup-steps.md).
+# nothing from the project: it only copies the static files. Needs Settings > Pages > Source: GitHub Actions (a one-time setting in the repository).
 on:
   push:
     branches: [main]

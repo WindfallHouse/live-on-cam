@@ -177,7 +177,8 @@ export class Http {
   }
 
   /** Fetches a URL, queued behind other requests to the same host. */
-  get(url: string, accept = 'application/json', extraHeaders: Record<string, string> = {}): Promise<Response> {
+  /** `timeoutMs` overrides the usual time limit for one large answer (the limit also covers reading the body). */
+  get(url: string, accept = 'application/json', extraHeaders: Record<string, string> = {}, timeoutMs?: number): Promise<Response> {
     const host = new URL(url).hostname;
     const s = this.state(host);
     const run = async (): Promise<Response> => {
@@ -195,7 +196,7 @@ export class Http {
       const sentAt = this.o.now();
       s.stats.requests++;
       try {
-        res = await this.o.fetch(url, { headers: { ...extraHeaders, Accept: accept }, signal: AbortSignal.timeout(this.o.timeoutMs) });
+        res = await this.o.fetch(url, { headers: { ...extraHeaders, Accept: accept }, signal: AbortSignal.timeout(timeoutMs ?? this.o.timeoutMs) });
       } catch (err) {
         s.stats.failures++;
         this.fail(s);

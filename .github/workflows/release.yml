@@ -113,7 +113,10 @@ jobs:
     # Packages the Mac app on Ubuntu: @electron/packager and @electron/fuses are plain JavaScript, and the app is arm64 only
     # (LCC_ARCH). Nothing here signs: the Mac job signs the whole app afterwards (codesign --force --deep), which also gives
     # the framework that the fuses changed a valid signature again.
-    # No environment and no secrets: this job runs npm packages.
+    # No environment and no certificate: this job runs npm packages. Its one secret is the site keys (an affiliate id), which
+    # only the build step sees, because they are bundled into the app and anyone can read them out of a downloaded copy: they
+    # are kept out of the source and the logs, not away from npm code. Every run needs them (LCC_REQUIRE_SITE_KEYS), so no
+    # build, test build or release, can leave a site out without stopping.
     needs: test
     runs-on: ubuntu-latest
     permissions:
@@ -127,7 +130,11 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci --ignore-scripts
-      - run: npm run build
+      - name: Build, with the site keys bundled into the main process
+        env:
+          LCC_SITE_KEYS: ${{ secrets.LCC_SITE_KEYS }}
+          LCC_REQUIRE_SITE_KEYS: camsoda.id
+        run: npm run build
       - name: Package the app
         id: package
         run: |

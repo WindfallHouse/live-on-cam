@@ -26,6 +26,9 @@ export function isValidUsername(name: string): boolean {
 /** First path segments that are site pages, not rooms. */
 const NOT_ROOMS = new Set(['', 'api', 'tag', 'tags', 'login', 'signup', 'affiliates', 'p', 'in', 'b', 'accounts', 'girls', 'boys', 'couples', 'trans', 'search']);
 
+/** CamSoda site pages that are not rooms (first path segment). */
+const CAMSODA_PAGES = new Set(['men', 'models', 'categories', 'voyeur-cams', 'enter.php', 'promos', 'free-cams']);
+
 /**
  * Turns one line of a room list into a room, or null if the line is not a room link.
  * Accepts lines like "https://chaturbate.com/name/  # note" or "https://www.cam4.com/name | 2 days ago".
@@ -53,6 +56,9 @@ export function parseRoomLine(line: string): ParsedRoom | null {
   if (provider === 'cam4' && candidate.toLowerCase() === 'u') candidate = parts[1] ?? '';
   // MyFreeCams rooms are www.myfreecams.com/#Name; profiles.myfreecams.com/Name also works.
   if (provider === 'myfreecams' && url.hash.length > 1) candidate = decodeURIComponent(url.hash.slice(1)).split(/[/?&]/)[0] ?? '';
+  // CamSoda also links rooms as www.camsoda.com/free-cams/<name>, and has site pages that are not rooms.
+  if (provider === 'camsoda' && candidate.toLowerCase() === 'free-cams') candidate = parts[1] ?? '';
+  if (provider === 'camsoda' && CAMSODA_PAGES.has(candidate.toLowerCase())) return null;
   if (NOT_ROOMS.has(candidate.toLowerCase()) || !USERNAME.test(candidate)) return null;
   return { provider, username: candidate };
 }
@@ -113,4 +119,36 @@ export function roomUrl(provider: ProviderId, username: string): string {
     case 'livejasmin': return `https://www.livejasmin.com/en/chat/${u}`;
     case 'myfreecams': return `https://www.myfreecams.com/#${u}`;
   }
+}
+
+/** Campaign label sent with affiliate links when the build's keys do not name one. Only for the authors' own stats. */
+export const DEFAULT_CAMPAIGN = 'liveoncam';
+
+/** The site keys a link may use: the same shape the build bundles (site, then field, then text). */
+export type LinkKeys = Partial<Record<ProviderId, Record<string, string>>>;
+
+/**
+ * The address to open when a card is clicked: the room page, with the authors' affiliate code where the build has one for
+ * the site (CamSoda so far). Built here in the main process only, so the code never reaches the page. Never used for the
+ * exported cam list or anything shown to the person, which stay the plain room page (`roomUrl`).
+ */
+export function openUrl(provider: ProviderId, username: string, keys: LinkKeys = {}): string {
+  const base = roomUrl(provider, username);
+  if (provider !== 'camsoda') return base;
+  const id = keys.camsoda?.id;
+  if (!id) return base;
+  const campaign = keys.camsoda?.cmp;
+  const u = new URL(base);
+  u.searchParams.set('id', id);
+  u.searchParams.set('type', 'REV');
+  u.searchParams.set('cmp', campaign && /^[A-Za-z0-9_-]{1,40}$/.test(campaign) ? campaign : DEFAULT_CAMPAIGN);
+  return u.toString();
+}
+
+/** Sites whose links can carry an affiliate code (the builder in `openUrl`). */
+export const AFFILIATE_LINK_SITES: readonly ProviderId[] = ['camsoda'];
+
+/** The sites this build really adds the code to: those with a program above and a key bundled. Names only; never the code. */
+export function affiliateSites(keys: LinkKeys = {}): ProviderId[] {
+  return AFFILIATE_LINK_SITES.filter((p) => !!keys[p]?.id);
 }

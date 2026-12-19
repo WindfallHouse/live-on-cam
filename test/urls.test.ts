@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { formatCamList, parseCamLine, parseRoomLine, roomUrl } from '../src/main/urls.ts';
+import { DEFAULT_CAMPAIGN, formatCamList, openUrl, parseCamLine, parseRoomLine, roomUrl } from '../src/main/urls.ts';
+import { readFileSync } from 'node:fs';
 
 test('parses cam links from the old list format', () => {
   assert.deepEqual(parseRoomLine('https://chaturbate.com/test_room_1/  # password protected'), { provider: 'chaturbate', username: 'test_room_1' });
@@ -76,4 +77,30 @@ test('the cam list file counts cams and favorites, sorts, and reads back the sam
 test('one cam and one favorite are worded in the singular', () => {
   const text = formatCamList([{ provider: 'cam4', username: 'solo', favorite: true }], '2026-12-10', 'Test App');
   assert.equal(text.split('\n')[0], '# Test App cam list: 1 cam, 1 favorite. Exported 2026-12-10.');
+});
+
+// Made-up affiliate values only.
+test('the open address carries the affiliate code and a campaign for CamSoda only, and only when the build has the key', () => {
+  const keys = { camsoda: { id: 'demo_aff' } };
+  assert.equal(openUrl('camsoda', 'demo_a', keys), `https://www.camsoda.com/demo_a?id=demo_aff&type=REV&cmp=${DEFAULT_CAMPAIGN}`);
+  assert.equal(openUrl('camsoda', 'demo_a', { camsoda: { id: 'demo_aff', cmp: 'my_label-2' } }), 'https://www.camsoda.com/demo_a?id=demo_aff&type=REV&cmp=my_label-2');
+  assert.equal(openUrl('camsoda', 'demo_a', { camsoda: { id: 'demo_aff', cmp: 'bad label&x=1' } }), `https://www.camsoda.com/demo_a?id=demo_aff&type=REV&cmp=${DEFAULT_CAMPAIGN}`, 'an odd campaign falls back');
+  assert.equal(openUrl('camsoda', 'demo_a', { camsoda: { id: 'a b&c=d' } }), `https://www.camsoda.com/demo_a?id=a+b%26c%3Dd&type=REV&cmp=${DEFAULT_CAMPAIGN}`, 'the id is encoded, so it cannot add parameters');
+  assert.equal(openUrl('camsoda', 'demo_a'), 'https://www.camsoda.com/demo_a', 'no key: the plain room page');
+  assert.equal(openUrl('camsoda', 'demo_a', {}), 'https://www.camsoda.com/demo_a');
+  for (const p of ['chaturbate', 'cam4', 'myfreecams', 'stripchat'] as const) assert.equal(openUrl(p, 'demo_a', keys), roomUrl(p, 'demo_a'), `${p} has no affiliate code`);
+});
+
+test('only a click opens the affiliate address: the exported list and the cam list stay plain', () => {
+  const out = formatCamList([{ provider: 'camsoda', username: 'demo_a', favorite: false }], '2026-12-19', 'Demo');
+  assert.equal(out.trim().split('\n').pop(), 'https://www.camsoda.com/demo_a');
+  assert.doesNotMatch(out, /REV|cmp=/);
+  const main = readFileSync('src/main/main.ts', 'utf8');
+  assert.equal((main.match(/openUrl\(/g) ?? []).length, 1);
+  assert.match(main, /openInBrowser\(\[openUrl\(room\.provider, room\.username, BUNDLED_SITE_KEYS\)\]/);
+  // The code is built in the main process: neither the page nor the preload names the keys or the builder.
+  for (const f of ['src/renderer/app.ts', 'src/main/preload.ts', 'src/shared/types.ts']) {
+    const t = readFileSync(f, 'utf8');
+    assert.doesNotMatch(t, /openUrl|BUNDLED_SITE_KEYS|__SITE_KEYS__|type=REV/, f);
+  }
 });

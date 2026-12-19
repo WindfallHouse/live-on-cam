@@ -14,7 +14,7 @@ test('the README has an Install section (the page links to #install) with the si
 });
 
 test('the README keeps to the wording rules and describes the update and uninstall as built', () => {
-  for (const bad of [/18\s*\+/, /affiliate (link|program|account)/i, /work(ing)? around/i, /\bNew York\b/])
+  for (const bad of [/18\s*\+/, /work(ing)? around/i, /\bNew York\b/])
     assert.ok(!bad.test(readme), `not allowed: ${bad}`);
   assert.match(readme, /Nothing installs until you press \*\*Update\*\*/);
   assert.match(readme, /Uninstall Live & On Cam/);

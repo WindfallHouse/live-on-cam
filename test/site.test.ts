@@ -21,9 +21,10 @@ test('the promo page loads nothing from outside: its own files and plain links t
 
 test('the promo page keeps to the wording rules', () => {
   const text = html.replace(/<[^>]+>/g, ' ');
-  for (const bad of [/18\s*\+/, /affiliate (link|program|account)/i, /work(ing)? around/i, /never any income/i, /developer id/i, /\bNew York\b/, /\bSan Francisco\b/])
+  for (const bad of [/18\s*\+/, /work(ing)? around/i, /never any income/i, /developer id/i, /\bNew York\b/, /\bSan Francisco\b/])
     assert.ok(!bad.test(text), `not allowed on the page: ${bad}`);
-  assert.match(text, /not affiliated with or endorsed by any cam site/);
+  assert.match(text, /not endorsed by any cam site/);
+  assert.match(text, /affiliate code, which can earn them a commission at no cost to you/);
   assert.match(text, /made for fun/i);
   assert.match(text, /without warranty/);
 });

@@ -28,6 +28,7 @@ import { promptTouchId, touchIdAvailable } from './touchid.ts';
 import { ShortPassStatus } from './passstatus.ts';
 import { type LockInputs, autoLockOn, idleLockDue, recoveryNeedsTouchId, startOverAllowed, validLockIdle } from './lockpolicy.ts';
 import { ProviderKeys } from './keyvault.ts';
+import { BUNDLED_SITE_KEYS, bundledSecrets } from './sitekeys.ts';
 import { PROVIDER_KEYS } from '../shared/keys.ts';
 import { SIM_KEY_SITE } from './devsim.ts';
 import { type KeyStore, type LockReason, RECOVERY_SEEN, TOUCH_ID_SETTING, needsTouchId, recoveryMatches, Saver, openStorage, recoveryKey, setAside, unlockWithRecovery } from './storage.ts';
@@ -48,6 +49,8 @@ import { RunLog } from './runlog.ts';
 import { statusChecksRunning } from '../shared/messages.ts';
 import { Scheduler } from './scheduler.ts';
 import { Thumbs } from './thumbloop.ts';
+import { Clips } from './cliploop.ts';
+import { byteRange } from './range.ts';
 import { ConfirmBroker, confirmAction, type ConfirmRequest } from '../shared/confirm.ts';
 import { bundlePath, describePlace, moveQuestion, replaceOnConflict } from './applocation.ts';
 import { BUNDLE_ID, deleteKeychainItemMac, planUninstall, realFs, realRunner, runUninstall, uninstallDataQuestion, uninstallProblemText, uninstallQuestion } from './uninstall.ts';
@@ -61,7 +64,7 @@ import type { UpdateInfo } from './update/release.ts';
 import type { UpdateView } from '../shared/types.ts';
 import { importCamText } from './camimport.ts';
 import { simpleMenuTemplate } from './menutemplate.ts';
-import { classifyNonRoom, formatCamList, parseRoomLine, roomUrl } from './urls.ts';
+import { affiliateSites, classifyNonRoom, formatCamList, openUrl, parseRoomLine } from './urls.ts';
 import { type WindowState, loadWindowState, saveWindowState } from './windowstate.ts';
 
 const refreshEveryMs = (): number => settings().refreshMinutes * 60_000;
@@ -121,7 +124,7 @@ function withRoomCache(fn: () => void): void {
 function snapshot(): Snapshot {
   return {
     cleanup: cleanupOffer(),
-    rooms: roomsNow().map(toRoom), keys: keyRows(), refresh: refreshState, thumbs: thumbsOn() ? thumbs.versions() : {}, thumbPhotos: thumbsOn() ? thumbs.photos() : [], pictures: store.pictureVersions(), settings: settings(),
+    rooms: roomsNow().map(toRoom), keys: keyRows(), refresh: refreshState, thumbs: thumbsOn() ? thumbs.versions() : {}, clips: thumbsOn() ? clips.versions() : {}, affiliateSites: affiliateSites(BUNDLED_SITE_KEYS), thumbPhotos: thumbsOn() ? thumbs.photos() : [], pictures: store.pictureVersions(), settings: settings(),
     system: { version: app.getVersion(), dataFolder: shortPath(dataDir) },
     alerts: { mutedUntil: mutedUntil(), bellsOn: roomsNow().filter((r) => r.notify).length },
     health: healthReport(),
@@ -476,6 +479,9 @@ function lockNow(why: string): void {
   clearTimeout(backOnlineTimer);
   backOnline = [];
   recoveryConfirmedAt = 0;
+  // Hover clips are memory only; none is kept while locked.
+  clearTimeout(clipHoverTimer);
+  clips.clear();
   Menu.setApplicationMenu(SIMPLE_MENU());
   dockKey = '\u0000locked';
   setLiveBadge(0);
@@ -680,7 +686,7 @@ const pictures = new PictureSaver({
 });
 /** What every refresh run needs, so the full run and the targeted run cannot drift apart. */
 function refreshDeps(): Omit<Parameters<typeof runRefresh>[0], 'onProgress' | 'onlyIds' | 'quietAfterMs' | 'includeQuiet' | 'includeActive' | 'allArchived'> {
-  return { store, http, providers: PROVIDERS_READY, onRoomUpdated, onOutcome, keysFor: (p) => keys?.get(p) ?? null, onKeyRejected, onLog, onPicture, shouldStop: stopChecks };
+  return { store, http, providers: PROVIDERS_READY, onRoomUpdated, onOutcome, keysFor: (p) => BUNDLED_SITE_KEYS[p] ?? keys?.get(p) ?? null, onKeyRejected, onLog, onPicture, shouldStop: stopChecks };
 }
 
 /** A check found the performer's own picture: keep it if it is new (whether or not previews are on, while the app is unlocked). */
@@ -705,6 +711,10 @@ function onPicture(roomId: number, url: string): void {
 /** Picture hosts already noted as refused this session, so the log says each once. */
 const refusedPictureHosts = new Set<string>();
 
+/** How long the pointer must rest on a card before its clip is fetched. */
+const CLIP_HOVER_DELAY_MS = 400;
+let clipHoverTimer: ReturnType<typeof setTimeout> | undefined;
+const clips = new Clips({ http: thumbHttp, providers: PROVIDERS_READY, onChange: () => pushSnapshot() });
 const thumbs = new Thumbs({
   http: thumbHttp,
   providers: PROVIDERS_READY,
@@ -769,7 +779,7 @@ const onRoomUpdated = (room: StoredRoom): void => {
   if (room.provider === 'myfreecams' && room.providerId) mfcTracked.set(room.providerId, room.id);
   pushSnapshot();
   thumbs.clearFlag(room.id);
-  if (room.status !== 'live') thumbs.forget(room.id);
+  if (room.status !== 'live') { thumbs.forget(room.id); clips.forget(room.id); }
   // A room check gets a first picture for new live rooms, and a fresh one only for cards on screen.
   else if (thumbsOn() && (!thumbs.has(room.id) || (visibleThumbs.has(room.id) && windowShowing() && thumbs.isDue(room)))) void thumbs.fetch(room);
 };
@@ -817,6 +827,8 @@ function setSetting(key: unknown, value: unknown): Settings {
     }
   }
   if (key === 'hideFromCapture') applyCaptureProtection();
+  // Pictures off: drop the hover clips held in memory, not just hide them.
+  if (key === 'showThumbs' && !thumbsOn()) clips.clear();
   if (key === 'blurThumbs' || key === 'blurWhenAway' || key === 'hideFromCapture') buildMenu();
   pushSnapshot();
   return settings();
@@ -1073,6 +1085,7 @@ async function deleteRoom(id: number): Promise<boolean> {
   if (answer !== 0) return false;
   store.delete(id);
   thumbs.forget(id);
+  clips.forget(id);
   alerter.forget(id);
   pushSnapshot();
   return true;
@@ -1081,7 +1094,7 @@ async function deleteRoom(id: number): Promise<boolean> {
 async function openRoom(id: number): Promise<void> {
   const room = store.get(id);
   if (!room) return;
-  await openInBrowser([roomUrl(room.provider, room.username)], browserChoice(), settings().incognito === 1);
+  await openInBrowser([openUrl(room.provider, room.username, BUNDLED_SITE_KEYS)], browserChoice(), settings().incognito === 1);
   // You clicked it, so make sure the card is right: a quick re-check in the background.
   checkSoon([room.id]);
 }
@@ -1119,7 +1132,7 @@ function diagnosticsText(): string {
   const checks: Partial<Record<ProviderId, { checks: number; failures: number }>> = {};
   for (const p of Object.keys(PROVIDERS_READY) as ProviderId[]) checks[p] = health.counts(p);
   const text = buildDiagnostics({
-    generatedAt: Date.now(), secrets: keys?.secrets() ?? [],
+    generatedAt: Date.now(), secrets: [...(keys?.secrets() ?? []), ...bundledSecrets()],
     paths: { '<data folder>': dataDir, '<app folder>': appDir, '<backup folder>': backupDir() },
     app: {
       version: app.getVersion(), electron: process.versions.electron ?? '', node: process.versions.node,
@@ -1696,6 +1709,16 @@ function registerIpc(): void {
   handle('thumbs:hover', (id: unknown) => {
     const room = store.get(roomIdArg(id));
     if (room && legalOk() && thumbsOn() && windowShowing() && thumbs.isDue(room, Date.now(), true)) void thumbs.fetch(room);
+    // Resting on a live card also fetches its short clip, where the site has one (memory only). Only a card the pointer
+    // stays on: sweeping across the grid must not start a download for every card passed.
+    clearTimeout(clipHoverTimer);
+    if (room && room.status === 'live') {
+      const roomId = room.id;
+      clipHoverTimer = setTimeout(() => {
+        const latest = store?.get(roomId);
+        if (latest && !lock && legalOk() && thumbsOn() && windowShowing() && latest.status === 'live') void clips.fetch(latest);
+      }, CLIP_HOVER_DELAY_MS);
+    }
   });
 }
 
@@ -1869,7 +1892,8 @@ PROVIDERS_READY.myfreecams = createMfcProvider(mfcClient);
 
 // Thumbnails are served to the page from memory at lcc-thumb://room/<id>, so the page keeps a stable
 // address per picture and only reloads it when its version changes.
-protocol.registerSchemesAsPrivileged([{ scheme: 'lcc-thumb', privileges: { standard: true, secure: true } }]);
+// `stream` lets the page play a clip from this scheme.
+protocol.registerSchemesAsPrivileged([{ scheme: 'lcc-thumb', privileges: { standard: true, secure: true, stream: true } }]);
 
 function serveThumb(request: Request): Response {
   const url = new URL(request.url);
@@ -1879,8 +1903,20 @@ function serveThumb(request: Request): Response {
   if (!lock && Number.isInteger(id)) {
     if (url.hostname === 'room') t = thumbs.picture(id);
     else if (url.hostname === 'saved') t = store.getPicture(id);
+    // "clip" is a short looping video of a live room, in memory only, and only while pictures are on.
+    else if (url.hostname === 'clip' && thumbsOn()) t = clips.clip(id);
   }
   if (!t) return new Response(null, { status: 404 });
+  if (url.hostname === 'clip') {
+    // A video element asks for pieces and seeks to loop, so a clip is served with byte ranges.
+    const size = t.bytes.length;
+    const range = byteRange(request.headers.get('range'), size);
+    // no-store: a clip is memory only, so the page's cache must not keep a copy either.
+    const base = { 'content-type': t.type, 'accept-ranges': 'bytes', 'cache-control': 'no-store' };
+    if (range === 'invalid') return new Response(null, { status: 416, headers: { ...base, 'content-range': `bytes */${size}` } });
+    if (range) return new Response(new Blob([t.bytes.slice(range.start, range.end + 1) as Uint8Array<ArrayBuffer>]), { status: 206, headers: { ...base, 'content-range': `bytes ${range.start}-${range.end}/${size}` } });
+    return new Response(new Blob([t.bytes as Uint8Array<ArrayBuffer>]), { headers: base });
+  }
   return new Response(new Blob([t.bytes as Uint8Array<ArrayBuffer>]), { headers: { 'content-type': t.type, 'cache-control': 'private, max-age=86400' } });
 }
 

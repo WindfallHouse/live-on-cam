@@ -203,6 +203,10 @@ export interface Snapshot {
   refresh: RefreshState;
   /** Version of each live room's thumbnail, keyed by room id. The picture itself is served from memory at lcc-thumb://room/<id>. */
   thumbs: Record<number, number>;
+  /** Version of each room's hover clip (a short looping video, memory only), keyed by room id. Served at lcc-thumb://clip/<id>. */
+  clips: Record<number, number>;
+  /** Sites whose links this build opens with the authors' affiliate code (names only, never the code). */
+  affiliateSites: ProviderId[];
   /** Rooms whose picture is a profile photo, shown smaller and centered. */
   thumbPhotos: number[];
   /** Version of each room's saved picture (the performer's own), keyed by room id. Served at lcc-thumb://saved/<id>. */

@@ -4,6 +4,7 @@ import type { ProviderId } from '../shared/types.ts';
 import type { Http } from './providers/http.ts';
 import type { Provider } from './providers/types.ts';
 import { safeImageType } from './thumbs.ts';
+import { finalUrlAllowed } from './picturehosts.ts';
 
 /** How often a site's previews are refreshed when the site does not say (each site sets its own). */
 export const DEFAULT_EVERY_MS = 30_000;
@@ -115,7 +116,7 @@ export class Thumbs {
         return;
       }
       const type = safeImageType(res.headers.get('content-type'));
-      if (res.status !== 200 || !type) { await res.body?.cancel(); return; }
+      if (res.status !== 200 || !type || !finalUrlAllowed(room.provider, url, res.url)) { await res.body?.cancel(); return; }
       // A picture is a few hundred KB at most; a huge or endless body must not fill memory.
       const declared = Number(res.headers.get('content-length'));
       if (Number.isFinite(declared) && declared > MAX_PICTURE_BYTES) { await res.body?.cancel(); return; }

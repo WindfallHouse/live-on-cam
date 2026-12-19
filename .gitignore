@@ -158,6 +158,8 @@ real-responses/
 # Feasibility probe: real room names and raw responses stay local
 probe/rooms.txt
 probe/results/
+probe/media/
+probe/camsoda-id.txt
 
 # Build output and local tools
 dist/

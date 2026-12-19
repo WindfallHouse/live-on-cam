@@ -46,6 +46,8 @@ export interface Provider {
   thumbMinIntervalMs?: number;
   /** How often this site's previews are refreshed while visible (decided per site, not a setting). Never below the minimum. */
   thumbEveryMs?: number;
+  /** Address of a short looping clip of a live room, or null when there is none. Fetched only when the owner points at a card. */
+  clipUrl?(username: string, providerId: string | null): string | null;
   /** True when this picture address is a profile photo, not a live picture (shown smaller on the card). */
   isProfilePhotoUrl?(url: string): boolean;
   /** True when the provider sent its "no picture" image instead of a real thumbnail. */

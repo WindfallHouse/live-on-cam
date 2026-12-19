@@ -14,6 +14,9 @@ export const PICTURE_HOSTS: Partial<Record<ProviderId, readonly string[]>> = {
   chaturbate: ['chaturbate.com', 'mmcdn.com', 'highwebmedia.com'],
   cam4: ['cam4.com', 'xcdnpro.com'],
   myfreecams: ['myfreecams.com', 'mfcimg.com'],
+  // The hosts named by CamSoda's own affiliate feed for every model: `thumb` (a still) and `vthumb` (a short looping clip).
+  // Listed as those two hosts, not the whole domain.
+  camsoda: ['media.livemediahost.com', 'public-media.livemediahost.com'],
 };
 
 export type PictureCheck = { ok: true } | { ok: false; host: string | null };
@@ -35,4 +38,16 @@ export function pictureAllowed(provider: ProviderId, url: string): PictureCheck 
   if (host === null) return { ok: false, host: null };
   const ok = (PICTURE_HOSTS[provider] ?? []).some((s) => host === s || host.endsWith(`.${s}`));
   return ok ? { ok: true } : { ok: false, host };
+}
+
+/**
+ * Whether the address a picture or clip was finally read from is acceptable, after any redirects. Not redirected (or the
+ * fetch reports no final address): yes. Redirected: the final address must be plain HTTPS and either on the host first
+ * asked, or on one of the site's own picture hosts. A redirect must not carry a fetch somewhere the first check refused.
+ */
+export function finalUrlAllowed(provider: ProviderId, requested: string, finalUrl: string): boolean {
+  if (!finalUrl || finalUrl === requested) return true;
+  const host = plainHttpsHost(finalUrl);
+  if (host === null) return false;
+  return host === plainHttpsHost(requested) || pictureAllowed(provider, finalUrl).ok;
 }

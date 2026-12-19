@@ -2,7 +2,7 @@
 
 See at a glance which of your favorite adult cam performers are live, and get a notification when they come online. A native, free, private, open source Mac application.
 
-Currently supports CAM4, Chaturbate and MyFreeCams. More to come!
+Currently supports CAM4, Chaturbate, MyFreeCams and CamSoda. More to come!
 
 ## Features
 
@@ -23,7 +23,7 @@ We deeply respect performers and support their success, so we send you to the so
 
 A free project, made for fun. No cost, no ads, no account, no subscription. It comes as is, without warranty.
 
-Intended for adults; you are responsible for following the laws where you live and each site's terms. Live & On Cam is an independent tool, not affiliated with or endorsed by any cam site, and does not host or own any adult content. Sites can change or block access at any time, and the app may stop working for a site.
+Intended for adults; you are responsible for following the laws where you live and each site's terms. Live & On Cam is an independent tool, not endorsed by any cam site, and does not host or own any adult content. The authors may hold affiliate accounts with some sites (see Privacy). Sites can change or block access at any time, and the app may stop working for a site.
 
 ## Install
 
@@ -63,6 +63,8 @@ Private by design. Your cams, history and settings are stored encrypted on your 
 - No accounts, no analytics, no tracking.
 - The app contacts only the cam sites you have saved and their image servers, to see who is online and to show previews (previews can be switched off in Settings), and GitHub, to check once a day for a new version (this can be switched off too).
 - The cam sites and GitHub see your internet address when the app asks them, as they would if you visited them.
+- Some sites reply with a status per cam; others provide a full list of all cams that are live at the moment, and the app downloads that list and updates the cams on your list. Access to check cams is public for some sites and requires an affiliate ID for others. The authors may hold affiliate accounts, which is how the app gets approved access to their data feeds.
+- **Affiliate links.** Links that open cams may include the authors’ affiliate code, which can earn them a commission at no cost to you. The code is the same for everyone and carries nothing about you; it does not change what you see or pay.
 - Updates install only when you click Update.
 - Your list is never sent to the author or anyone else.
 

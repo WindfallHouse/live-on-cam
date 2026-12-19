@@ -14,7 +14,7 @@ import { BROWSER_SYSTEM, browserByName, canGoPrivate, supportedBrowser } from '.
 import { showAccelerator } from '../shared/privacy.ts';
 import { APP_DISPLAY_NAME } from '../shared/appname.ts';
 import { updateButton } from '../shared/updatebutton.ts';
-import { AFFILIATE_NOTE, LEGAL_INTRO, LEGAL_STATEMENTS, TERMS_STATEMENT, TERMS_TEXT, USES_AFFILIATE_LINKS } from '../shared/legal.ts';
+import { AFFILIATE_NOTE, LEGAL_INTRO, affiliateSentence, LEGAL_STATEMENTS, TERMS_STATEMENT, TERMS_TEXT, USES_AFFILIATE_LINKS } from '../shared/legal.ts';
 
 declare global {
   interface Window { lcc: LccApi }
@@ -59,7 +59,7 @@ root.innerHTML = `
         <div class="sgroup" id="g-sites"><h3>Sites</h3><div class="scard" id="sites"></div></div>
         <div class="sgroup" id="g-refresh"><h3>Refresh</h3><div class="scard"><div class="srow"><div class="srow-text"><span class="hint">Online, active and quiet cams are refreshed when the app starts. Initiating a Refresh (toolbar button, View &gt; Refresh All Cams Now, or ⌘R) affects all cams, including inactive.</span></div></div><div class="srow"><div class="srow-text"><b>Online cams</b><span class="hint">Keep live, private and password protected cams fresh.</span></div><div class="srow-ctl"><span class="hint">every</span><select id="liveSelect" data-setting="liveRecheckMinutes" aria-label="Refresh online cams every"></select></div></div><div class="srow"><div class="srow-text"><b>Active cams</b><span class="hint">Recently active performers who are offline right now, plus new cams.</span></div><div class="srow-ctl"><span class="hint">every</span><select id="refreshSelect" data-setting="refreshMinutes" aria-label="Refresh active cams every"></select></div></div><div class="srow"><div class="srow-text"><b>Quiet cams</b><span class="hint">We have not seen the performer online in a while, so these are refreshed less often.</span></div><div class="srow-ctl"><span class="hint">offline over</span><select id="daysSelect" data-setting="quietAfterDays" aria-label="Quiet after being offline for"></select><span class="hint">every</span><select id="quietEverySelect" data-setting="quietEveryMinutes" aria-label="Refresh quiet cams every"></select></div></div><div class="srow"><div class="srow-text"><b>Inactive cams</b><span class="hint">Banned, deleted, blocked, gone from the site, or offline for over 2 years. Each is refreshed on a staggered schedule.</span></div><div class="srow-ctl"><span class="hint">every</span><select id="archiveSelect" data-setting="archiveDays" aria-label="Refresh inactive cams every"></select></div></div></div></div>
         <div class="sgroup" id="g-notifications"><h3>Notifications</h3><div class="scard"><div class="srow"><div class="srow-text"><span class="hint" id="notifNote"></span></div></div><div class="srow"><div class="srow-text"><b>macOS notifications</b><span class="hint" id="notifHint"></span></div><div class="srow-ctl"><button class="secondary" data-action="testAlert">Test Notification</button><button class="secondary" data-action="notifSettings">Open System Settings</button></div></div><div class="srow"><div class="srow-text"><b>Pause notifications</b><span class="hint">Stop notifications for a set number of hours or until you turn it back on.</span></div><div class="srow-ctl"><select id="pauseSelect" aria-label="Pause notifications"></select></div></div><div class="srow"><div class="srow-text"><b>Group notifications</b><span class="hint">Several cams coming online together send one notification.</span></div><div class="srow-ctl"><button class="switch" id="groupSwitch" role="switch" aria-checked="false" aria-label="Group notifications" data-action="group"><i></i></button></div></div><div class="srow"><div class="srow-text"><b>Notification sound</b><span class="hint">Off makes notifications silent. macOS can also turn sounds off for this app in System Settings &gt; Notifications.</span></div><div class="srow-ctl"><button class="switch" id="soundSwitch" role="switch" aria-checked="true" aria-label="Notification sound" data-action="sound"><i></i></button></div></div><div class="srow"><div class="srow-text"><b>Repeat notifications for the same cam no sooner than</b><span class="hint">Stops a cam that flickers on and off from notifying again and again.</span></div><div class="srow-ctl"><select id="repeatSelect" data-setting="alertRepeatMinutes" aria-label="Repeat notifications for the same cam no sooner than"></select></div></div></div></div>
-        <div class="sgroup" id="g-opening"><h3>Opening cams</h3><div class="scard"><div class="srow"><div class="srow-text"><b>Browser</b><span class="hint">Open cams in your chosen browser.</span></div><div class="srow-ctl"><select id="browserSelect" aria-label="Browser"></select></div></div><div class="srow"><div class="srow-text"><b>Open in a private window</b><span class="hint" id="privateHint">Use a private window when opening a cam.</span></div><div class="srow-ctl"><button class="switch" role="switch" aria-checked="false" aria-label="Open in a private window" data-toggle="incognito" id=privateSwitch><i></i></button></div></div><div class="srow"><div class="srow-text"><b>Show previews</b><span class="hint">Pull live preview images. Each site refreshes their previews at a different frequency. Turning this off shows the performer's avatar or the site's logo.</span></div><div class="srow-ctl"><button class="switch" role="switch" aria-checked="false" aria-label="Show previews" data-toggle="showThumbs"><i></i></button></div></div></div></div>
+        <div class="sgroup" id="g-opening"><h3>Opening cams</h3><div class="scard"><div class="srow"><div class="srow-text"><b>Browser</b><span class="hint">Open cams in your chosen browser.</span></div><div class="srow-ctl"><select id="browserSelect" aria-label="Browser"></select></div></div><div class="srow"><div class="srow-text"><b>Open in a private window</b><span class="hint" id="privateHint">Use a private window when opening a cam.</span></div><div class="srow-ctl"><button class="switch" role="switch" aria-checked="false" aria-label="Open in a private window" data-toggle="incognito" id=privateSwitch><i></i></button></div></div><div class="srow"><div class="srow-text"><b>Show previews</b><span class="hint">Pull live preview images. Each site refreshes their previews at a different frequency. Turning this off shows the performer's avatar or the site's logo.</span></div><div class="srow-ctl"><button class="switch" role="switch" aria-checked="false" aria-label="Show previews" data-toggle="showThumbs"><i></i></button></div></div><div class="srow" id="affiliateRow" hidden><div class="srow-text"><b>Affiliate links</b><span class="hint" id="affiliateHint"></span></div></div></div></div>
         <div class="sgroup" id="g-privacy"><h3>Privacy and security</h3><div class="scard"><div class="srow"><div class="srow-text"><b>Database encryption</b><span class="hint"><span id="encHint"></span></span></div><div class="srow-ctl"><span class="chip" id="encChip"></span><button class="secondary" data-action="showRecovery" id="recoveryBtn">Show recovery key…</button></div></div><div class="srow"><div class="srow-text"><b>Require authentication to open</b><span class="hint"><span id="touchIdHint"></span></span></div><div class="srow-ctl"><button class="switch" role="switch" aria-checked="false" aria-label="Require authentication to open" data-action="touchId" id="touchIdSwitch"><i></i></button></div></div><div class="srow" id="lockIdleRow"><div class="srow-text"><b>Lock when idle</b><span class="hint">Locks the app when your Mac sleeps, the screen locks or your Mac has been idle for a set time.</span></div><div class="srow-ctl"><select id="lockIdleSelect" aria-label="Lock when idle"></select></div></div><div class="srow"><div class="srow-text"><b>Blur images</b><span class="hint">Live previews and avatars are blurred until you hover on the card.</span></div><div class="srow-ctl"><button class="switch" role="switch" aria-checked="false" aria-label="Blur images" data-toggle="blurThumbs"><i></i></button></div></div><div class="srow"><div class="srow-text"><b>Blur the app</b><span class="hint">The app is blurred while you are in another app.</span></div><div class="srow-ctl"><button class="switch" role="switch" aria-checked="false" aria-label="Blur the app" data-toggle="blurWhenAway"><i></i></button></div></div><div class="srow"><div class="srow-text"><b>Hide from screen sharing and recordings</b><span class="hint">The window appears black in screen shares, recordings and screenshots.</span></div><div class="srow-ctl"><button class="switch" role="switch" aria-checked="false" aria-label="Hide from screen sharing and recordings" data-toggle="hideFromCapture"><i></i></button></div></div><div class="srow"><div class="srow-text"><b>Quick-hide shortcut</b><span class="hint"><span id="quickHideHint">Hides the window instantly, and shows it again when pressed again.</span></span></div><div class="srow-ctl"><span class="value" id="quickHideKey"></span><button class="secondary" data-action="quickHideChange" id="quickHideChange">Change…</button></div></div><div class="srow"><div class="srow-text"><b>Generic notification text</b><span class="hint">Notifications do not display cam names. Clicking opens the app instead of the cam.</span></div><div class="srow-ctl"><button class="switch" role="switch" aria-checked="false" aria-label="Generic notification text" data-toggle="genericAlerts"><i></i></button></div></div></div></div>
         <div class="sgroup" id="g-data"><h3>Data</h3><div class="scard"><div class="srow"><div class="srow-text"><span class="hint">Your data is stored locally. Your key is located in the macOS Keychain.</span></div></div><div class="srow"><div class="srow-text"><b>Data folder</b><span class="hint"><span id="dataHint"></span></span></div><div class="srow-ctl"><button class="secondary" data-action="showData">Show</button><button class="secondary" data-action="chooseData">Choose…</button></div></div><div class="srow"><div class="srow-text"><b>Import / export cams</b><span class="hint">Import a list of cams from a .txt file: one link per line, with the word favorite after a link to mark a favorite. Export writes the same format as plain text, so anyone who opens it can read your list.</span></div><div class="srow-ctl"><button class="secondary" data-action="import">Import…</button><button class="secondary" data-action="exportList">Export…</button></div></div><div class="srow"><div class="srow-text"><b>Backups</b><span class="hint"><span id="backupHint"></span></span></div><div class="srow-ctl"><button class="secondary" data-action="showBackups">Show</button><button class="secondary" data-action="chooseBackups">Choose…</button><button class="secondary" id="backupDefault" data-action="backupDefault" hidden>Use default</button><button class="secondary" data-action="restore">Restore…</button></div></div><div class="srow"><div class="srow-text"><b>Back up now</b><span class="hint"><span id="backupLast"></span></span></div><div class="srow-ctl"><button class="secondary" data-action="backupNow">Back up now</button></div></div></div></div>
         <div class="sgroup" id="g-updates"><h3>Updates</h3><div class="scard"><div class="srow"><div class="srow-text"><b>Version</b><span class="hint" id="updateStatus"></span></div><div class="srow-ctl"><span class="value" id="versionValue"></span><button class="secondary" data-action="checkUpdates" id="checkUpdatesBtn">Check now</button></div></div><div class="srow"><div class="srow-text"><b>Check for updates</b><span class="hint">Once a day the app asks GitHub which version is newest. It sends nothing about you or your cams.</span></div><div class="srow-ctl"><button class="switch" role="switch" aria-checked="true" aria-label="Check for updates" data-toggle="checkUpdates"><i></i></button></div></div></div></div>
@@ -122,6 +122,8 @@ const versionValue = document.getElementById('versionValue') as HTMLElement;
 const updateStatus = document.getElementById('updateStatus') as HTMLElement;
 const checkUpdatesBtn = document.getElementById('checkUpdatesBtn') as HTMLButtonElement;
 const legalHint = document.getElementById('legalHint') as HTMLElement;
+const affiliateRow = document.getElementById('affiliateRow') as HTMLElement;
+const affiliateHint = document.getElementById('affiliateHint') as HTMLElement;
 const backupHint = document.getElementById('backupHint') as HTMLElement;
 const backupDefault = document.getElementById('backupDefault') as HTMLElement;
 /** Minutes as people say them: 45 minutes, 2 hours, 1 day. */
@@ -348,9 +350,12 @@ function card(r: Room, s: Snapshot, now: number): string {
   const ph = r.provider === 'chaturbate' || r.provider === 'cam4' ? `ph-${r.provider}` : 'ph-other';
   const picClass = s.thumbPhotos.includes(r.id) || version === undefined ? 'pic photo' : 'pic';
   const visual = pic ? `<img class="${picClass}" src="${esc(pic)}" alt="">` : `<img class="fav" src="${iconFor(r.provider)}" alt="">`;
+  // A short looping clip, held in memory by the main process. The address sits in data-clip and syncClips loads it only
+  // for the card being pointed at, so a redraw or a card nobody points at never loads or decodes a clip.
+  const clip = s.clips[r.id] !== undefined ? `<video class="clip" data-clip="lcc-thumb://clip/${r.id}?v=${s.clips[r.id]}" muted loop playsinline preload="none" tabindex="-1" aria-hidden="true"></video>` : '';
   const stale = r.checkFailed ? `<span class="stale" title="${esc(r.lastError ?? 'Last check failed')}, retrying">Not updated</span>` : '';
   return `<div class="card" role="button" tabindex="0" data-open="${r.id}" aria-label="Open ${esc(r.username)} in the browser">
-    <div class="thumb ${ph}">${visual}<div class="badge"><i></i>LIVE</div>${stale}${bellBtn(r, 'on-thumb')}${trashBtn(r, 'on-thumb')}</div>
+    <div class="thumb ${ph}">${visual}${clip}<div class="badge"><i></i>LIVE</div>${stale}${bellBtn(r, 'on-thumb')}${trashBtn(r, 'on-thumb')}</div>
     <div class="meta"><div class="since">${esc(sinceText(r, now))}</div><div class="name">${esc(r.username)}</div>${site(r.provider)}</div>
   </div>`;
 }
@@ -496,6 +501,10 @@ function render(): void {
     sw.setAttribute('aria-checked', String(s.settings[sw.dataset.toggle as keyof Settings] === 1));
   }
   renderBrowserChoice(s);
+  // The sites whose links carry the authors' affiliate code in this build (hidden when there are none).
+  const affiliateText = affiliateSentence(s.affiliateSites.map((p) => PROVIDER_NAMES[p]));
+  affiliateRow.hidden = affiliateText === '';
+  affiliateHint.textContent = affiliateText;
   renderNotifCheck(s);
   touchIdSwitch.setAttribute('aria-checked', String(s.touchId.on));
   touchIdSwitch.disabled = !s.touchId.on && !s.touchId.available;
@@ -618,6 +627,7 @@ function render(): void {
   ];
   patchKeyed(panelsEl, panels.filter(([, list]) => list.length > 0).map(([id, list]) => ({ key: `p${id}`, html: panel(id, list, now) })));
   restoreFocus(focus);
+  syncClips();
   watchCards();
 }
 
@@ -1260,7 +1270,35 @@ mainEl.addEventListener('mouseover', (e) => {
   if (id === hovered) return;
   hovered = id;
   if (id) window.lcc.hoverThumb(id);
+  syncClips();
 });
+
+// The pointer left the grid (to the panels, the toolbar or out of the window): nothing is pointed at.
+mainEl.addEventListener('mouseleave', () => {
+  hovered = 0;
+  syncClips();
+});
+document.addEventListener('visibilitychange', syncClips);
+
+/**
+ * Plays the clip of the card being pointed at and unloads every other one, so at most one clip is loaded and playing.
+ * Nothing plays while the window is hidden.
+ */
+function syncClips(): void {
+  const playing = document.hidden ? 0 : hovered;
+  for (const v of mainEl.querySelectorAll<HTMLVideoElement>('video.clip')) {
+    const id = Number(v.closest<HTMLElement>('.card[data-open]')?.dataset.open);
+    const want = v.dataset.clip ?? '';
+    if (id && id === playing && want) {
+      if (v.getAttribute('src') !== want) v.src = want;
+      if (v.paused) void v.play().catch(() => undefined);
+    } else if (v.hasAttribute('src')) {
+      v.pause();
+      v.removeAttribute('src');
+      v.load();
+    }
+  }
+}
 window.lcc.onOpenSettings(() => setSettingsOpen(true));
 window.lcc.onNotice((n) => toast(n.title, n.sub));
 document.addEventListener('click', (e) => {
